@@ -1,0 +1,2176 @@
+<!DOCTYPE html>
+<html lang="en-US">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ZZZ Disc Solver</title>
+    <style>
+        :root {
+            --bg-color: #1a1a1d;
+            --card-bg: #2d2d32;
+            --surface-bg: #222;
+            --surface-elevated: #333;
+            --input-bg: #111;
+            --accent: #ff6600;
+            --accent-hover: #ff8533;
+            --gold: #ffd700;
+            --gold-bg: #2a2a22;
+            --text-main: #eeeeee;
+            --text-muted: #aaaaaa;
+            --border: #444;
+            --danger: #ff4d4d;
+            --font-sans: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            --font-mono: 'Consolas', 'Monaco', monospace;
+        }
+
+        *, *::before, *::after {
+            box-sizing: border-box;
+        }
+
+        html {
+            scrollbar-gutter: stable;
+        }
+
+        body {
+            font-family: var(--font-sans);
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            justify-content: center;
+        }
+
+        .container {
+            max-width: 1500px;
+            width: 100%;
+            display: grid;
+            /* Layout: Agent Config | Results | Enemy & Optimizer */
+            grid-template-columns: clamp(315px, 24vw, 360px) minmax(0, 1fr) clamp(315px, 24vw, 360px);
+            gap: 20px;
+        }
+
+        .page-header {
+            grid-column: 1 / -1;
+            text-align: center;
+            margin-bottom: 12px;
+        }
+
+        .page-subtitle {
+            margin: 6px 0 0;
+            font-size: 0.92rem;
+            color: var(--text-muted);
+            letter-spacing: 0.3px;
+        }
+
+        .card {
+            background-color: var(--card-bg);
+            border-radius: 8px;
+            padding: 20px;
+            border: 1px solid var(--border);
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);
+            height: fit-content;
+            min-width: 0;
+        }
+
+        .results-column {
+            position: relative;
+            container-type: inline-size;
+            container-name: results;
+        }
+
+        .right-stack {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            min-width: 0;
+        }
+
+        h1, h2, h3 {
+            margin-top: 0;
+            color: var(--accent);
+        }
+        h1 {
+            margin-bottom: 0;
+            font-size: 2rem;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+            overflow-wrap: break-word;
+        }
+        h2 {
+            font-size: 1.2rem;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 10px;
+            margin-bottom: 15px;
+        }
+        h3 {
+            font-size: 0.85rem;
+            color: #ccc;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-top: 20px;
+            background: rgba(255, 255, 255, 0.05);
+            padding: 5px 8px;
+            border-radius: 4px;
+        }
+
+        .card > h2 + .notice + h3 { margin-top: 0; }
+        .input-group { min-width: 0; }
+        .input-group-spaced { margin-bottom: 12px; }
+
+        label {
+            display: block;
+            font-size: 0.85em;
+            color: var(--text-muted);
+            margin-bottom: 4px;
+            cursor: pointer;
+        }
+
+        input, select, .disc-card-level, .disc-card-main, .disc-sub-plus, .disc-sub-val {
+            font-family: var(--font-mono);
+        }
+        .disc-card-main, .disc-sub-val {
+            font-variant-numeric: tabular-nums;
+            text-align: right;
+            flex-shrink: 0;
+        }
+
+        input, select {
+            width: 100%;
+            max-width: 100%;
+            min-width: 0;
+            background-color: var(--input-bg);
+            border: 1px solid var(--border);
+            color: white;
+            padding: 8px 10px;
+            border-radius: 4px;
+            font-size: 0.95em;
+            transition: border 0.2s, background-color 0.2s;
+        }
+        input:focus, select:focus {
+            border-color: var(--accent);
+            outline: none;
+        }
+        input.input-invalid {
+            border-color: var(--danger) !important;
+            background-color: #2a1414 !important;
+        }
+
+        .stat-row {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            align-items: end;
+            gap: 10px;
+            margin-bottom: 12px;
+        }
+        .stat-row-3 {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+        .hidden { display: none !important; }
+
+        .btn, .btn-secondary {
+            border-radius: 4px;
+            width: 100%;
+            cursor: pointer;
+            text-transform: uppercase;
+        }
+        .btn {
+            background-color: var(--accent);
+            color: white;
+            border: none;
+            padding: 16px;
+            font-size: 1.1em;
+            font-weight: bold;
+            margin-top: 16px;
+            transition: background 0.2s;
+        }
+        .btn:hover { background-color: var(--accent-hover); }
+
+        .btn-secondary {
+            background-color: transparent;
+            color: var(--text-muted);
+            border: 1px solid var(--border);
+            padding: 10px;
+            font-size: 0.85em;
+            font-weight: 600;
+            margin-top: 10px;
+            transition: border-color 0.2s, color 0.2s;
+        }
+        .btn-secondary:hover {
+            border-color: #888;
+            color: var(--text-main);
+        }
+        .btn-secondary.is-copied {
+            border-color: var(--accent);
+            color: var(--accent);
+        }
+
+        .error-banner {
+            background-color: rgba(255, 77, 77, 0.14);
+            border: 1px solid var(--danger);
+            color: #ffb3b3;
+            padding: 10px 14px;
+            border-radius: 4px;
+            margin-bottom: 15px;
+            font-size: 0.9em;
+        }
+
+        .loading-overlay {
+            position: absolute;
+            top: 64px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(26, 26, 29, 0.94);
+            border: 1px solid var(--accent);
+            color: var(--text-main);
+            padding: 10px 18px;
+            border-radius: 6px;
+            font-size: 0.9em;
+            z-index: 10;
+            pointer-events: none;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+            white-space: nowrap;
+        }
+
+        #output.is-loading {
+            opacity: 0.4;
+        }
+
+        /* Results Styling */
+        .results-header, .stats-comparison, .rec-grid, .per-disc-grid {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+        }
+        .stat-card, .agent-stats, .pre-run-notice {
+            background: var(--surface-bg);
+            border-radius: 4px;
+            min-width: 0;
+        }
+
+        .pre-run-notice {
+            border: 1px dashed var(--border);
+            padding: 14px;
+            text-align: center;
+            color: var(--text-muted);
+            font-size: 0.9em;
+            margin-top: 10px;
+        }
+
+        .results-header {
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+
+        .stat-card {
+            padding: 14px;
+            text-align: center;
+            border-top: 3px solid var(--accent);
+        }
+        .stat-card.avg {
+            border-color: var(--gold);
+            background: var(--gold-bg);
+        }
+        .stat-card.avg strong { color: var(--gold); }
+        .stat-card small {
+            display: block;
+            color: var(--text-muted);
+            font-size: 0.8em;
+            margin-bottom: 5px;
+        }
+        .stat-card strong {
+            font-size: 1.4em;
+            display: block;
+            overflow-wrap: anywhere;
+        }
+
+        .stats-comparison {
+            gap: 14px;
+            margin-bottom: 20px;
+        }
+
+        .agent-stats {
+            padding: 15px;
+            font-size: 0.9em;
+        }
+        .agent-stats h4 {
+            margin: 0 0 10px 0;
+            color: #fff;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 5px;
+            text-align: center;
+        }
+        .agent-stat-row {
+            display: flex;
+            justify-content: space-between;
+            border-bottom: 1px solid var(--surface-elevated);
+            padding: 4px 0;
+            gap: 8px;
+        }
+        .agent-stat-row:last-child { border-bottom: none; }
+        .val-col { color: var(--accent); font-weight: bold; }
+
+        .rec-grid { gap: 16px; }
+        .rec-grid > div { min-width: 0; }
+
+        .disc-layout {
+            container-type: inline-size;
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 90px));
+            justify-content: space-around;
+            align-items: center;
+            gap: clamp(8px, 3cqi, 15px);
+            width: 100%;
+            max-width: 400px;
+            margin: 18px auto;
+            padding: 6px 5px 2px;
+        }
+        .disc {
+            background: var(--input-bg);
+            border: 2px solid var(--border);
+            border-radius: 50%;
+            width: 100%;
+            aspect-ratio: 1 / 1;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            font-size: clamp(9.5px, 4.2cqi, 12.8px);
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.5);
+            position: relative;
+            padding: 4px;
+        }
+        .disc-main-val {
+            color: var(--accent);
+            font-weight: bold;
+            font-size: 1.05em;
+            line-height: 1.15;
+            max-width: 100%;
+            overflow-wrap: break-word;
+            white-space: pre-line;
+        }
+        .disc-slot-label {
+            margin-top: 2px;
+            font-size: 0.75em;
+            color: #888;
+            white-space: nowrap;
+        }
+        .disc-num {
+            position: absolute;
+            top: -4px;
+            left: -4px;
+            background: var(--surface-elevated);
+            color: white;
+            border-radius: 50%;
+            width: clamp(16px, 6.2cqi, 20px);
+            height: clamp(16px, 6.2cqi, 20px);
+            font-size: clamp(10px, 3.4cqi, 12.8px);
+            line-height: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .substat-bars { margin-top: 15px; }
+        .bar-row {
+            display: flex;
+            align-items: center;
+            margin-bottom: 8px;
+            font-size: 0.9em;
+            min-width: 0;
+        }
+        .bar-label { width: 115px; color: #ddd; flex-shrink: 0; }
+        .bar-track {
+            flex-grow: 1;
+            min-width: 24px;
+            background: var(--surface-elevated);
+            height: 8px;
+            border-radius: 4px;
+            margin: 0 10px;
+            overflow: hidden;
+        }
+        .bar-fill { height: 100%; background: var(--accent); }
+        .bar-val { width: 34px; text-align: right; color: var(--text-muted); flex-shrink: 0; }
+
+        .per-disc-section { margin-top: 20px; }
+        .per-disc-grid {
+            gap: 12px;
+            margin-top: 12px;
+        }
+        .disc-card {
+            background: var(--surface-bg);
+            border: 1px solid #38383d;
+            border-radius: 6px;
+            padding: 10px 12px;
+            font-size: 0.85em;
+            min-width: 0;
+        }
+        .disc-card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 7px;
+            gap: 8px;
+        }
+        .disc-card-slot {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-weight: bold;
+            color: #fff;
+        }
+        .disc-slot-badge {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: var(--surface-elevated);
+            border: 1px solid #555;
+            color: #fff;
+            font-size: 0.82em;
+            font-weight: bold;
+            line-height: 1;
+            flex-shrink: 0;
+        }
+        .disc-card-level {
+            color: var(--text-muted);
+            font-size: 0.85em;
+        }
+        .disc-card-main-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            gap: 8px;
+            background: rgba(255, 102, 0, 0.08);
+            border-left: 2px solid var(--accent);
+            border-radius: 3px;
+            padding: 4px 7px;
+            margin-bottom: 7px;
+        }
+        .disc-main-name { color: #f0f0f0; font-weight: 600; min-width: 0; }
+        .disc-card-main { color: var(--accent); font-weight: bold; }
+        .disc-sub-list { display: flex; flex-direction: column; gap: 3px; }
+        .disc-sub-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            padding: 1px 2px;
+            color: #ddd;
+            gap: 8px;
+        }
+        .disc-sub-row.filler { color: #777; font-style: italic; }
+        .disc-sub-left {
+            display: inline-flex;
+            align-items: baseline;
+            gap: 5px;
+            min-width: 0;
+        }
+        .disc-sub-plus {
+            color: var(--accent-hover);
+            font-weight: bold;
+            font-size: 0.92em;
+            font-style: normal;
+            flex-shrink: 0;
+        }
+        .disc-sub-row.filler .disc-sub-plus { color: #888; }
+        .disc-sub-val { color: #ffd0a6; }
+        .disc-sub-row.filler .disc-sub-val { color: #666; }
+
+        .notice {
+            font-size: 0.8em;
+            color: #888;
+            margin: 4px 0 8px;
+            line-height: 1.3;
+            font-style: italic;
+        }
+        .lock-grid {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 8px;
+            margin-top: 12px;
+        }
+
+        /* Container-aware Results Layout */
+        @container results (max-width: 340px) {
+            .bar-row { font-size: 0.85em; }
+            .bar-label { width: 100px; }
+        }
+
+        @container results (min-width: 440px) {
+            .stats-comparison {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: clamp(12px, 2.5cqi, 20px);
+            }
+            .per-disc-grid {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+        }
+
+        @container results (min-width: 460px) {
+            .results-header {
+                grid-template-columns: repeat(3, minmax(0, 1fr));
+                gap: clamp(10px, 2cqi, 15px);
+            }
+            .stat-card { padding: clamp(10px, 2.2cqi, 15px); }
+            .stat-card strong { font-size: clamp(1.1rem, 3.8cqi, 1.4rem); }
+        }
+
+        @container results (min-width: 580px) {
+            .per-disc-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        }
+
+        @container results (min-width: 640px) {
+            .rec-grid {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 20px;
+            }
+        }
+
+        /* Responsive Viewport Layouts */
+        @media (max-width: 1200px) {
+            .container { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .results-column { grid-column: 1 / -1; grid-row: 2; }
+        }
+
+        @media (max-width: 768px) {
+            body { padding: 12px; }
+            .page-header { margin-bottom: 8px; }
+            h1 { font-size: 1.45rem; }
+            .page-subtitle { font-size: 0.85rem; }
+            .container { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+            .right-stack { gap: 16px; }
+            .results-column { grid-column: auto; grid-row: auto; }
+        }
+
+        @media (max-width: 480px) {
+            body { padding: 10px; }
+            h1 { font-size: 1.25rem; }
+            .card { padding: 14px; }
+            .lock-grid { grid-template-columns: minmax(0, 1fr); }
+        }
+    </style>
+</head>
+
+<body>
+<div class="container">
+    <header class="page-header">
+        <h1>ZZZ Disc Solver</h1>
+        <p class="page-subtitle">Exact Theoretical Drive Disc &amp; Substat Optimizer</p>
+    </header>
+
+    <!-- COLUMN 1: Agent Configuration -->
+    <div class="card">
+        <h2>Agent Configuration</h2>
+        <div class="notice">Math inputs allowed (e.g. "800 + 150")</div>
+
+        <h3>Base Stats</h3>
+        <div class="input-group input-group-spaced">
+            <label for="scalingType">Damage Scaling Type</label>
+            <select id="scalingType">
+                <option value="Attack">Attack</option>
+                <option value="HP">HP</option>
+                <option value="Defense">Defense</option>
+                <option value="Rupture">Rupture</option>
+            </select>
+        </div>
+        <div id="agentInputs"></div>
+    </div>
+
+    <!-- COLUMN 2: Results -->
+    <div class="card results-column">
+        <h2>Optimization Results</h2>
+
+        <div id="errorBanner" class="error-banner hidden" role="alert"></div>
+
+        <div id="loading" class="loading-overlay hidden" role="status" aria-live="polite">
+            Running optimizer...
+        </div>
+
+        <div id="output">
+            <!-- Damage Numbers -->
+            <div class="results-header">
+                <div class="stat-card">
+                    <small>Normal Hit</small>
+                    <strong id="resNormalDmg">0</strong>
+                </div>
+                <div class="stat-card">
+                    <small>Crit Hit</small>
+                    <strong id="resCritDmg">0</strong>
+                </div>
+                <div class="stat-card avg">
+                    <small>Average Damage</small>
+                    <strong id="resAvgDmg">0</strong>
+                </div>
+            </div>
+
+            <!-- Stats Table Comparison -->
+            <div class="stats-comparison">
+                <div class="agent-stats">
+                    <h4>Menu Stats</h4>
+                    <div id="menuStatsBody"></div>
+                </div>
+                <div class="agent-stats">
+                    <h4>Total Combat Stats</h4>
+                    <div id="combatStatsBody"></div>
+                </div>
+            </div>
+
+            <div id="preRunNotice" class="pre-run-notice">
+                Configure your agent and enemy stats and click Calculate to see recommended drive disc main stats and substat distribution.
+            </div>
+
+            <div id="recommendationsSection" class="hidden">
+                <div class="rec-grid">
+                    <!-- Disc Recommendations -->
+                    <div>
+                        <h3>Recommended Main Stats</h3>
+                        <div class="disc-layout">
+                            <div class="disc">
+                                <div class="disc-num">4</div>
+                                <span id="slot4Rec" class="disc-main-val">?</span>
+                                <span class="disc-slot-label">Slot IV</span>
+                            </div>
+                            <div class="disc">
+                                <div class="disc-num">5</div>
+                                <span id="slot5Rec" class="disc-main-val">?</span>
+                                <span class="disc-slot-label">Slot V</span>
+                            </div>
+                            <div class="disc">
+                                <div class="disc-num">6</div>
+                                <span id="slot6Rec" class="disc-main-val">?</span>
+                                <span class="disc-slot-label">Slot VI</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Substat Priority -->
+                    <div>
+                        <h3>Substat Priority</h3>
+                        <div id="substatBars" class="substat-bars"></div>
+                    </div>
+                </div>
+
+                <!-- Individual Disc Breakdown -->
+                <div class="per-disc-section">
+                    <h3>Individual Disc Breakdown</h3>
+                    <div id="perDiscGrid" class="per-disc-grid"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- COLUMN 3: Enemy + Optimizer (Right Stack) -->
+    <div class="right-stack">
+        <!-- Enemy Settings -->
+        <div class="card">
+            <h2>Enemy Settings</h2>
+            <div id="enemyInputs"></div>
+        </div>
+
+        <!-- Optimizer Settings -->
+        <div class="card">
+            <h2>Optimizer Settings</h2>
+            <div class="input-group">
+                <label for="startLines">Substat Budget</label>
+                <select id="startLines">
+                    <option value="4" selected>Standard (Start 3 Subs - 48 Rolls)</option>
+                    <option value="5">Endgame (Start 4 Subs - 54 Rolls)</option>
+                </select>
+            </div>
+
+            <h3>Main Stat Locks (Optional)</h3>
+            <div class="lock-grid">
+                <div class="input-group">
+                    <label for="lockSlot4">Slot IV</label>
+                    <select id="lockSlot4">
+                        <option value="Auto" selected>Auto</option>
+                    </select>
+                </div>
+                <div class="input-group">
+                    <label for="lockSlot5">Slot V</label>
+                    <select id="lockSlot5">
+                        <option value="Auto" selected>Auto</option>
+                    </select>
+                </div>
+                <div class="input-group">
+                    <label for="lockSlot6">Slot VI</label>
+                    <select id="lockSlot6">
+                        <option value="Auto" selected>Auto</option>
+                    </select>
+                </div>
+            </div>
+
+            <button type="button" id="calculateBtn" class="btn">Calculate</button>
+            <button type="button" id="resetBtn" class="btn-secondary">CLEAR ALL</button>
+            <button type="button" id="copyLinkBtn" class="btn-secondary">Copy Share Link</button>
+        </div>
+    </div>
+</div>
+
+<!-- SHARED DOMAIN DATA (Executed in Window and prepended to Worker Blob) -->
+<script id="shared-config">
+    'use strict';
+
+    const ZZZ_CONFIG = (() => {
+        const MS = Object.freeze({
+            HP: 'HP',
+            FlatHP: 'FlatHP',
+            Attack: 'Attack',
+            FlatAttack: 'FlatAttack',
+            Defense: 'Defense',
+            FlatDefense: 'FlatDefense',
+            CritRate: 'CritRate',
+            CritDamage: 'CritDamage',
+            AnomalyProficiency: 'AnomalyProficiency',
+            PENRatio: 'PENRatio',
+            DamageBonus: 'DamageBonus',
+            AnomalyMastery: 'AnomalyMastery',
+            Impact: 'Impact',
+            EnergyRegen: 'EnergyRegen'
+        });
+
+        const SUB = Object.freeze({
+            HP: 'HP',
+            FlatHP: 'FlatHP',
+            Attack: 'Attack',
+            FlatAttack: 'FlatAttack',
+            Defense: 'Defense',
+            FlatDefense: 'FlatDefense',
+            CritRate: 'CritRate',
+            CritDamage: 'CritDamage',
+            PEN: 'PEN',
+            AnomalyProficiency: 'AnomalyProficiency'
+        });
+
+        const MAIN_STATS = Object.freeze({
+            [MS.FlatHP]:             Object.freeze({ value: 2200, isPct: false, label: 'HP',              playerProp: 'flatHp' }),
+            [MS.FlatAttack]:         Object.freeze({ value: 316,  isPct: false, label: 'ATK',             playerProp: 'flatAttack' }),
+            [MS.FlatDefense]:        Object.freeze({ value: 184,  isPct: false, label: 'DEF',             playerProp: 'flatDefense' }),
+            [MS.HP]:                 Object.freeze({ value: 30,   isPct: true,  label: 'HP%',             playerProp: 'hpPct' }),
+            [MS.Attack]:             Object.freeze({ value: 30,   isPct: true,  label: 'ATK%',            playerProp: 'atkPct' }),
+            [MS.Defense]:            Object.freeze({ value: 48,   isPct: true,  label: 'DEF%',            playerProp: 'defPct' }),
+            [MS.CritRate]:           Object.freeze({ value: 24,   isPct: true,  label: 'Crit Rate',       playerProp: 'critRate' }),
+            [MS.CritDamage]:         Object.freeze({ value: 48,   isPct: true,  label: 'Crit DMG',        playerProp: 'critDamage' }),
+            [MS.AnomalyProficiency]: Object.freeze({ value: 92,   isPct: false, label: 'Anomaly Prof',    playerProp: 'anomalyProficiency' }),
+            [MS.PENRatio]:           Object.freeze({ value: 24,   isPct: true,  label: 'PEN Ratio',       playerProp: 'penRatio' }),
+            [MS.DamageBonus]:        Object.freeze({ value: 30,   isPct: true,  label: 'DMG Bonus',       ringLabel: 'DMG\nBonus', playerProp: 'damageBonus' }),
+            [MS.AnomalyMastery]:     Object.freeze({ value: 30,   isPct: true,  label: 'Anomaly Mastery', playerProp: null }),
+            [MS.Impact]:             Object.freeze({ value: 18,   isPct: true,  label: 'Impact',          playerProp: null }),
+            [MS.EnergyRegen]:        Object.freeze({ value: 60,   isPct: true,  label: 'Energy Regen',    playerProp: null })
+        });
+
+        const SUB_STATS = Object.freeze({
+            [SUB.HP]:                 Object.freeze({ step: 3,   isPct: true,  label: 'HP%',          priorityLabel: 'HP %',         playerProp: 'hpPct' }),
+            [SUB.FlatHP]:             Object.freeze({ step: 112, isPct: false, label: 'HP',           priorityLabel: 'Flat HP',      playerProp: 'flatHp' }),
+            [SUB.Attack]:             Object.freeze({ step: 3,   isPct: true,  label: 'ATK%',         priorityLabel: 'Attack %',     playerProp: 'atkPct' }),
+            [SUB.FlatAttack]:         Object.freeze({ step: 19,  isPct: false, label: 'ATK',          priorityLabel: 'Flat Attack',  playerProp: 'flatAttack' }),
+            [SUB.Defense]:            Object.freeze({ step: 4.8, isPct: true,  label: 'DEF%',         priorityLabel: 'Def %',        playerProp: 'defPct' }),
+            [SUB.FlatDefense]:        Object.freeze({ step: 15,  isPct: false, label: 'DEF',          priorityLabel: 'Flat Def',     playerProp: 'flatDefense' }),
+            [SUB.CritRate]:           Object.freeze({ step: 2.4, isPct: true,  label: 'Crit Rate',    priorityLabel: 'Crit Rate',    playerProp: 'critRate' }),
+            [SUB.CritDamage]:         Object.freeze({ step: 4.8, isPct: true,  label: 'Crit DMG',     priorityLabel: 'Crit DMG',     playerProp: 'critDamage' }),
+            [SUB.PEN]:                Object.freeze({ step: 9,   isPct: false, label: 'PEN',          priorityLabel: 'Flat PEN',     playerProp: 'pen' }),
+            [SUB.AnomalyProficiency]: Object.freeze({ step: 9,   isPct: false, label: 'Anomaly Prof', priorityLabel: 'Anomaly Prof', playerProp: 'anomalyProficiency' })
+        });
+
+        const SCALING_CONFIG = Object.freeze({
+            Attack: Object.freeze({
+                hasPen: true,
+                lockPrimary: Object.freeze([MS.Attack]),
+                slotCandidates: Object.freeze({
+                    4: Object.freeze([MS.Attack, MS.CritRate, MS.CritDamage]),
+                    5: Object.freeze([MS.Attack, MS.PENRatio, MS.DamageBonus]),
+                    6: Object.freeze([MS.Attack])
+                })
+            }),
+            HP: Object.freeze({
+                hasPen: true,
+                lockPrimary: Object.freeze([MS.HP]),
+                slotCandidates: Object.freeze({
+                    4: Object.freeze([MS.HP, MS.CritRate, MS.CritDamage]),
+                    5: Object.freeze([MS.HP, MS.PENRatio, MS.DamageBonus]),
+                    6: Object.freeze([MS.HP])
+                })
+            }),
+            Defense: Object.freeze({
+                hasPen: true,
+                lockPrimary: Object.freeze([MS.Defense]),
+                slotCandidates: Object.freeze({
+                    4: Object.freeze([MS.Defense, MS.CritRate, MS.CritDamage]),
+                    5: Object.freeze([MS.Defense, MS.PENRatio, MS.DamageBonus]),
+                    6: Object.freeze([MS.Defense])
+                })
+            }),
+            Rupture: Object.freeze({
+                hasPen: false,
+                lockPrimary: Object.freeze([MS.HP, MS.Attack]),
+                slotCandidates: Object.freeze({
+                    4: Object.freeze([MS.HP, MS.Attack, MS.CritRate, MS.CritDamage]),
+                    5: Object.freeze([MS.HP, MS.Attack, MS.DamageBonus]),
+                    6: Object.freeze([MS.HP, MS.Attack])
+                })
+            })
+        });
+
+        const LINEAR_CANDIDATES = Object.freeze([
+            SUB.Attack, SUB.FlatAttack,
+            SUB.HP, SUB.FlatHP,
+            SUB.Defense, SUB.FlatDefense,
+            SUB.AnomalyProficiency
+        ]);
+
+        return Object.freeze({ MS, SUB, MAIN_STATS, SUB_STATS, SCALING_CONFIG, LINEAR_CANDIDATES });
+    })();
+</script>
+
+<!-- WORKER CODE -->
+<script id="worker-code" type="javascript/worker">
+    'use strict';
+
+    const { MS, SUB, MAIN_STATS, SUB_STATS, SCALING_CONFIG, LINEAR_CANDIDATES } = ZZZ_CONFIG;
+
+    function clamp(val, min, max) {
+        return Math.min(Math.max(val, min), max);
+    }
+
+    function resetMutableStats(dst, src) {
+        dst.combatFlatHp = src.combatFlatHp;
+        dst.combatFlatAtk = src.combatFlatAtk;
+        dst.flatDefense = src.flatDefense;
+        dst.combatSheerForce = src.combatSheerForce;
+        dst.critRate = src.critRate;
+        dst.critDamage = src.critDamage;
+        dst.pen = src.pen;
+    }
+
+    function applyMainStat(p, mainKey) {
+        const meta = MAIN_STATS[mainKey];
+        if (meta && meta.playerProp) {
+            p[meta.playerProp] += meta.value;
+        }
+    }
+
+    function applySubStatRolls(p, subKey, rolls) {
+        const meta = SUB_STATS[subKey];
+        if (meta && meta.playerProp) {
+            p[meta.playerProp] += meta.step * rolls;
+        }
+    }
+
+    function getLinearWeight(subKey, p) {
+        const atkBuffMult = 1 + (p.combatAtkPct / 100);
+        const hpBuffMult = 1 + (p.combatHpPct / 100);
+
+        switch (p.scaling) {
+            case 'Attack':
+                if (subKey === SUB.Attack) return (SUB_STATS[SUB.Attack].step / 100) * p.baseAttack * atkBuffMult;
+                if (subKey === SUB.FlatAttack) return SUB_STATS[SUB.FlatAttack].step * atkBuffMult;
+                return 0;
+            case 'HP':
+                if (subKey === SUB.HP) return (SUB_STATS[SUB.HP].step / 100) * p.baseHp * hpBuffMult;
+                if (subKey === SUB.FlatHP) return SUB_STATS[SUB.FlatHP].step * hpBuffMult;
+                return 0;
+            case 'Defense':
+                if (subKey === SUB.Defense) return (SUB_STATS[SUB.Defense].step / 100) * p.baseDefense;
+                if (subKey === SUB.FlatDefense) return SUB_STATS[SUB.FlatDefense].step;
+                return 0;
+            case 'Rupture':
+                if (subKey === SUB.HP) return 0.1 * (SUB_STATS[SUB.HP].step / 100) * p.baseHp * hpBuffMult;
+                if (subKey === SUB.FlatHP) return 0.1 * SUB_STATS[SUB.FlatHP].step * hpBuffMult;
+                if (subKey === SUB.Attack) return 0.3 * (SUB_STATS[SUB.Attack].step / 100) * p.baseAttack * atkBuffMult;
+                if (subKey === SUB.FlatAttack) return 0.3 * SUB_STATS[SUB.FlatAttack].step * atkBuffMult;
+                return 0;
+            default:
+                return 0;
+        }
+    }
+
+    function applyLinearGain(p, linearGain) {
+        switch (p.scaling) {
+            case 'Attack':
+                p.combatFlatAtk += linearGain;
+                break;
+            case 'HP':
+                p.combatFlatHp += linearGain;
+                break;
+            case 'Defense':
+                p.flatDefense += linearGain;
+                break;
+            case 'Rupture':
+                p.combatSheerForce += linearGain;
+                break;
+        }
+    }
+
+    function getEligibleLinearSubstats(mainKey, p) {
+        const list = [];
+        for (let i = 0; i < LINEAR_CANDIDATES.length; i++) {
+            const sub = LINEAR_CANDIDATES[i];
+            if (mainKey !== sub) {
+                list.push({ sub, weight: getLinearWeight(sub, p) });
+            }
+        }
+        list.sort((a, b) => b.weight - a.weight);
+        return list;
+    }
+
+    function computeStatTotals(p) {
+        const menuHp = (p.baseHp * (1 + p.hpPct / 100)) + p.flatHp;
+        const menuAtk = (p.baseAttack * (1 + p.atkPct / 100)) + p.flatAttack;
+        const menuDef = (p.baseDefense * (1 + p.defPct / 100)) + p.flatDefense;
+        const finalAtk = (menuAtk * (1 + p.combatAtkPct / 100)) + p.combatFlatAtk;
+        const finalHp = (menuHp * (1 + p.combatHpPct / 100)) + p.combatFlatHp;
+        const menuSF = (menuHp * 0.1) + (menuAtk * 0.3);
+        const finalSF = (finalHp * 0.1) + (finalAtk * 0.3) + p.combatSheerForce;
+        return { menuHp, menuAtk, menuDef, finalHp, finalAtk, menuSF, finalSF };
+    }
+
+    function computeEffectiveDef(p) {
+        const ignoreMult = (100 - clamp(p.defReduction, 0, 100)) / 100;
+        const penRatioMult = 1 - (clamp(p.penRatio, 0, 100) / 100);
+        return Math.max(0, (p.enemyDef * ignoreMult * penRatioMult) - p.pen);
+    }
+
+    function computeNonCritDamage(p) {
+        const stats = computeStatTotals(p);
+        const skillMult = Math.max(0, p.skillMultiplier / 100);
+        const dmgBonusMult = Math.max(0, 1 + (p.damageBonus / 100));
+        const stunMult = Math.max(0, p.stunMultiplier / 100);
+        const dmgTakenMult = Math.max(0, 1 + (p.damageTaken / 100));
+        const resMult = Math.max(0, 1 - (p.enemyRes / 100));
+
+        let nonCritDmg = 0;
+        if (p.scaling === 'Rupture') {
+            const sheerDmgMult = Math.max(0, 1 + (p.combatSheerDmg / 100));
+            nonCritDmg = stats.finalSF * skillMult * dmgBonusMult * resMult * dmgTakenMult * stunMult * sheerDmgMult;
+        } else {
+            const eDef = computeEffectiveDef(p);
+            const defMult = p.levelFactor / (eDef + p.levelFactor);
+            const baseVal = (p.scaling === 'Attack')
+                ? stats.finalAtk
+                : (p.scaling === 'Defense' ? stats.menuDef : stats.finalHp);
+            nonCritDmg = baseVal * skillMult * dmgBonusMult * resMult * defMult * dmgTakenMult * stunMult;
+        }
+
+        return Math.max(0, nonCritDmg);
+    }
+
+    function computeDamageBreakdown(p) {
+        const nonCritDmg = computeNonCritDamage(p);
+        const cRate = clamp(p.critRate + p.combatCritRate, 0, 100) / 100;
+        const cDmgMult = Math.max(0, 1 + ((p.critDamage + p.combatCritDmg) / 100));
+        const critDmg = nonCritDmg * cDmgMult;
+        const avgDmg = ((cRate * cDmgMult) + (1 - cRate)) * nonCritDmg;
+        return { normal: nonCritDmg, crit: critDmg, avg: avgDmg };
+    }
+
+    function isSubUseful(sub, afterMains, hasPen, maxCR, maxPEN, dmgAvg) {
+        if (dmgAvg <= 0) return false;
+        if (sub === SUB.CritRate) return maxCR > 0;
+        if (sub === SUB.CritDamage) return true;
+        if (sub === SUB.PEN) return hasPen && maxPEN > 0;
+        return getLinearWeight(sub, afterMains) > 0;
+    }
+
+    // ==================== Exact Dynamic Programming Core ====================
+
+    function buildOptionsForDisc(mainStat, afterMains, upgradeBudget, maxTotalCR, maxTotalPEN, hasPen) {
+        const options = [];
+        const maxPerDisc = 1 + upgradeBudget;
+        const penLimit = hasPen ? Math.min(maxPerDisc, maxTotalPEN) : 0;
+        const crLimit = (mainStat === MS.CritRate) ? 0 : Math.min(maxPerDisc, maxTotalCR);
+        const cdLimit = (mainStat === MS.CritDamage) ? 0 : maxPerDisc;
+
+        const linearCandidates = getEligibleLinearSubstats(mainStat, afterMains);
+
+        for (let c = 0; c <= crLimit; c++) {
+            for (let k = 0; k <= cdLimit; k++) {
+                for (let pn = 0; pn <= penLimit; pn++) {
+                    const usedSlots = (c > 0 ? 1 : 0) + (k > 0 ? 1 : 0) + (pn > 0 ? 1 : 0);
+                    const usedUpgs = (c > 1 ? c - 1 : 0) + (k > 1 ? k - 1 : 0) + (pn > 1 ? pn - 1 : 0);
+                    if (usedUpgs > upgradeBudget) continue;
+
+                    const remSlots = 4 - usedSlots;
+                    const remUpgs = upgradeBudget - usedUpgs;
+
+                    const rollPairs = [];
+                    if (c > 0) rollPairs.push([SUB.CritRate, c]);
+                    if (k > 0) rollPairs.push([SUB.CritDamage, k]);
+                    if (pn > 0) rollPairs.push([SUB.PEN, pn]);
+
+                    let linearGain = 0;
+                    for (let i = 0; i < remSlots; i++) {
+                        const cand = linearCandidates[i];
+                        const rolls = 1 + (i === 0 ? remUpgs : 0);
+                        rollPairs.push([cand.sub, rolls]);
+                        linearGain += rolls * cand.weight;
+                    }
+
+                    options.push({
+                        crRolls: c,
+                        cdRolls: k,
+                        penRolls: pn,
+                        linearGain,
+                        rollPairs
+                    });
+                }
+            }
+        }
+        return options;
+    }
+
+    function computeDpBounds(afterMains, discCount, upgradeBudget) {
+        const scalingMeta = SCALING_CONFIG[afterMains.scaling];
+        const hasPen = scalingMeta ? scalingMeta.hasPen : true;
+        const maxPerDisc = 1 + upgradeBudget;
+        const maxTotalRolls = discCount * maxPerDisc;
+
+        const effectiveCR = afterMains.critRate + afterMains.combatCritRate;
+        const maxCR = (effectiveCR >= 100.0)
+            ? 0
+            : Math.min(maxTotalRolls, Math.max(0, Math.ceil(((100.0 - effectiveCR) / SUB_STATS[SUB.CritRate].step) - 1e-12)));
+        const maxCD = maxTotalRolls;
+        const maxPEN = hasPen
+            ? Math.min(maxTotalRolls, Math.max(0, Math.ceil((computeEffectiveDef(afterMains) / SUB_STATS[SUB.PEN].step) - 1e-12)))
+            : 0;
+
+        const stridePEN = maxPEN + 1;
+        const strideCD = (maxCD + 1) * stridePEN;
+        const totalStates = (maxCR + 1) * strideCD;
+
+        return { hasPen, maxCR, maxCD, maxPEN, stridePEN, strideCD, totalStates };
+    }
+
+    function runDpTransitions(afterMains, mains, upgradeBudget, bounds) {
+        const n = mains.length;
+        const { hasPen, maxCR, maxCD, maxPEN, stridePEN, strideCD, totalStates } = bounds;
+
+        let dp = new Float64Array(totalStates);
+        dp.fill(-Infinity);
+        dp[0] = 0.0;
+
+        let nextDp = new Float64Array(totalStates);
+        const choiceIdx = new Int16Array(n * totalStates);
+        choiceIdx.fill(-1);
+
+        const allOptions = new Array(n);
+        let currMaxCR = 0;
+        let currMaxCD = 0;
+        let currMaxPEN = 0;
+
+        for (let d = 0; d < n; d++) {
+            const opts = buildOptionsForDisc(mains[d], afterMains, upgradeBudget, maxCR, maxPEN, hasPen);
+            allOptions[d] = opts;
+
+            const optLen = opts.length;
+            const optCR = new Int32Array(optLen);
+            const optCD = new Int32Array(optLen);
+            const optPEN = new Int32Array(optLen);
+            const optOffset = new Int32Array(optLen);
+            const optGain = new Float64Array(optLen);
+
+            let stepMaxCR = 0;
+            let stepMaxCD = 0;
+            let stepMaxPEN = 0;
+
+            for (let idx = 0; idx < optLen; idx++) {
+                const o = opts[idx];
+                optCR[idx] = o.crRolls;
+                optCD[idx] = o.cdRolls;
+                optPEN[idx] = o.penRolls;
+                optOffset[idx] = o.crRolls * strideCD + o.cdRolls * stridePEN + o.penRolls;
+                optGain[idx] = o.linearGain;
+
+                if (o.crRolls > stepMaxCR) stepMaxCR = o.crRolls;
+                if (o.cdRolls > stepMaxCD) stepMaxCD = o.cdRolls;
+                if (o.penRolls > stepMaxPEN) stepMaxPEN = o.penRolls;
+            }
+
+            nextDp.fill(-Infinity);
+            const dBase = d * totalStates;
+
+            for (let cr = 0; cr <= currMaxCR; cr++) {
+                const crOff = cr * strideCD;
+                for (let cd = 0; cd <= currMaxCD; cd++) {
+                    const cdOff = crOff + cd * stridePEN;
+                    for (let pn = 0; pn <= currMaxPEN; pn++) {
+                        const pos = cdOff + pn;
+                        const baseVal = dp[pos];
+                        if (baseVal === -Infinity) continue;
+
+                        for (let idx = 0; idx < optLen; idx++) {
+                            const ncr = cr + optCR[idx];
+                            if (ncr > maxCR) continue;
+                            const ncd = cd + optCD[idx];
+                            if (ncd > maxCD) continue;
+                            const npn = pn + optPEN[idx];
+                            if (npn > maxPEN) continue;
+
+                            const candVal = baseVal + optGain[idx];
+                            const nextPos = pos + optOffset[idx];
+                            if (candVal > nextDp[nextPos]) {
+                                nextDp[nextPos] = candVal;
+                                choiceIdx[dBase + nextPos] = idx;
+                            }
+                        }
+                    }
+                }
+            }
+
+            [dp, nextDp] = [nextDp, dp];
+
+            currMaxCR = Math.min(maxCR, currMaxCR + stepMaxCR);
+            currMaxCD = Math.min(maxCD, currMaxCD + stepMaxCD);
+            currMaxPEN = Math.min(maxPEN, currMaxPEN + stepMaxPEN);
+        }
+
+        return { dp, choiceIdx, allOptions, currMaxCR, currMaxCD, currMaxPEN };
+    }
+
+    function findBestEndpoint(afterMains, dpState, bounds) {
+        const { dp, currMaxCR, currMaxCD, currMaxPEN } = dpState;
+        const { strideCD, stridePEN } = bounds;
+        const crStep = SUB_STATS[SUB.CritRate].step;
+        const cdStep = SUB_STATS[SUB.CritDamage].step;
+        const penStep = SUB_STATS[SUB.PEN].step;
+
+        let bestDamage = -Infinity;
+        let bestCR = 0;
+        let bestCD = 0;
+        let bestPEN = 0;
+
+        const evalPlayer = { ...afterMains };
+        for (let cr = 0; cr <= currMaxCR; cr++) {
+            const crOff = cr * strideCD;
+            for (let cd = 0; cd <= currMaxCD; cd++) {
+                const cdOff = crOff + cd * stridePEN;
+                for (let pn = 0; pn <= currMaxPEN; pn++) {
+                    const linearGain = dp[cdOff + pn];
+                    if (linearGain === -Infinity) continue;
+
+                    resetMutableStats(evalPlayer, afterMains);
+                    evalPlayer.critRate += crStep * cr;
+                    evalPlayer.critDamage += cdStep * cd;
+                    evalPlayer.pen += penStep * pn;
+                    applyLinearGain(evalPlayer, linearGain);
+
+                    const dmg = computeDamageBreakdown(evalPlayer).avg;
+                    if (dmg > bestDamage) {
+                        bestDamage = dmg;
+                        bestCR = cr;
+                        bestCD = cd;
+                        bestPEN = pn;
+                    }
+                }
+            }
+        }
+
+        return { bestCR, bestCD, bestPEN };
+    }
+
+    function reconstructBuild(basePlayer, afterMains, mains, bounds, dpState, best) {
+        const n = mains.length;
+        const chosenOptions = new Array(n);
+        let { bestCR: cr, bestCD: cd, bestPEN: pn } = best;
+
+        for (let d = n - 1; d >= 0; d--) {
+            const pos = cr * bounds.strideCD + cd * bounds.stridePEN + pn;
+            const idx = dpState.choiceIdx[d * bounds.totalStates + pos];
+            const opt = dpState.allOptions[d][idx];
+            chosenOptions[d] = opt;
+            cr -= opt.crRolls;
+            cd -= opt.cdRolls;
+            pn -= opt.penRolls;
+        }
+
+        const finalPlayer = { ...basePlayer };
+        const totalRolls = Object.fromEntries(Object.keys(SUB_STATS).map(key => [key, 0]));
+        const discDetails = new Array(n);
+
+        for (let d = 0; d < n; d++) {
+            applyMainStat(finalPlayer, mains[d]);
+            const pairs = chosenOptions[d].rollPairs;
+            const subList = [];
+            for (let i = 0; i < pairs.length; i++) {
+                const sub = pairs[i][0];
+                const rolls = pairs[i][1];
+                applySubStatRolls(finalPlayer, sub, rolls);
+                totalRolls[sub] += rolls;
+                subList.push({ sub, rolls });
+            }
+            discDetails[d] = {
+                slot: d + 1,
+                mainStat: mains[d],
+                substats: subList
+            };
+        }
+
+        const dmgBreakdown = computeDamageBreakdown(finalPlayer);
+        const usefulSubs = {};
+        const allSubs = Object.values(SUB);
+        for (let i = 0; i < allSubs.length; i++) {
+            const sub = allSubs[i];
+            usefulSubs[sub] = isSubUseful(sub, afterMains, bounds.hasPen, bounds.maxCR, bounds.maxPEN, dmgBreakdown.avg);
+        }
+
+        for (let d = 0; d < n; d++) {
+            const subs = discDetails[d].substats;
+            for (let i = 0; i < subs.length; i++) {
+                subs[i].isFiller = !usefulSubs[subs[i].sub];
+            }
+        }
+
+        return {
+            dmg: dmgBreakdown.avg,
+            breakdown: dmgBreakdown,
+            mains,
+            player: finalPlayer,
+            totalRolls,
+            usefulSubs,
+            discDetails
+        };
+    }
+
+    function solveDP(basePlayer, mains, upgradeBudget) {
+        const afterMains = { ...basePlayer };
+        for (let i = 0; i < mains.length; i++) {
+            applyMainStat(afterMains, mains[i]);
+        }
+
+        const bounds = computeDpBounds(afterMains, mains.length, upgradeBudget);
+        const dpState = runDpTransitions(afterMains, mains, upgradeBudget, bounds);
+        const bestEndpoint = findBestEndpoint(afterMains, dpState, bounds);
+
+        return reconstructBuild(basePlayer, afterMains, mains, bounds, dpState, bestEndpoint);
+    }
+
+    function getMainCandidates(scaling, slot, lockValue) {
+        if (lockValue && lockValue !== 'Auto') {
+            return [lockValue];
+        }
+        const cfg = SCALING_CONFIG[scaling];
+        return cfg ? cfg.slotCandidates[slot] : [];
+    }
+
+    function findOptimalBuild(basePlayer, upgradeBudget, mainLocks) {
+        const locks = mainLocks || {};
+        const disc4List = getMainCandidates(basePlayer.scaling, 4, locks.slot4);
+        const disc5List = getMainCandidates(basePlayer.scaling, 5, locks.slot5);
+        const disc6List = getMainCandidates(basePlayer.scaling, 6, locks.slot6);
+
+        let bestResult = null;
+        let highestDamage = -Infinity;
+
+        for (let i4 = 0; i4 < disc4List.length; i4++) {
+            for (let i5 = 0; i5 < disc5List.length; i5++) {
+                for (let i6 = 0; i6 < disc6List.length; i6++) {
+                    const mains = [
+                        MS.FlatHP,
+                        MS.FlatAttack,
+                        MS.FlatDefense,
+                        disc4List[i4],
+                        disc5List[i5],
+                        disc6List[i6]
+                    ];
+                    const res = solveDP(basePlayer, mains, upgradeBudget);
+                    if (res.dmg > highestDamage) {
+                        highestDamage = res.dmg;
+                        bestResult = res;
+                    }
+                }
+            }
+        }
+        return bestResult;
+    }
+
+    function formatWorkerResult(result) {
+        const fp = result.player;
+        const stats = computeStatTotals(fp);
+
+        return {
+            scaling: fp.scaling,
+            main4: result.mains[3],
+            main5: result.mains[4],
+            main6: result.mains[5],
+            subs: Object.values(SUB).map(sub => ({
+                sub,
+                count: result.totalRolls[sub],
+                useful: result.usefulSubs[sub]
+            })),
+            discDetails: result.discDetails,
+            dmgNormal: result.breakdown.normal,
+            dmgCrit: result.breakdown.crit,
+            dmgAvg: result.breakdown.avg,
+            menuStats: {
+                hp: stats.menuHp,
+                atk: stats.menuAtk,
+                def: stats.menuDef,
+                critRate: fp.critRate,
+                critDamage: fp.critDamage,
+                penRatio: fp.penRatio,
+                pen: fp.pen,
+                damageBonus: fp.damageBonus,
+                sDmg: 0,
+                totalSF: stats.menuSF
+            },
+            combatStats: {
+                hp: stats.finalHp,
+                atk: stats.finalAtk,
+                def: stats.menuDef,
+                critRate: fp.critRate + fp.combatCritRate,
+                critDamage: fp.critDamage + fp.combatCritDmg,
+                penRatio: fp.penRatio,
+                pen: fp.pen,
+                damageBonus: fp.damageBonus,
+                sDmg: fp.combatSheerDmg,
+                totalSF: stats.finalSF
+            }
+        };
+    }
+
+    self.onmessage = function(e) {
+        const { player, startLines, mainLocks } = e.data;
+
+        const rawLvl = Number(player.characterLevel);
+        player.levelFactor = (() => {
+            const lvl = (Number.isFinite(rawLvl) && rawLvl > 0) ? rawLvl : 60;
+            return Math.round((0.155 * lvl * lvl) + (3.15 * lvl) + 46.7);
+        })();
+
+        const result = findOptimalBuild(player, startLines, mainLocks);
+        self.postMessage(result ? formatWorkerResult(result) : null);
+    };
+</script>
+
+<!-- MAIN UI & CONTROLLER SCRIPT -->
+<script>
+(() => {
+    'use strict';
+
+    const { MS, MAIN_STATS, SUB_STATS, SCALING_CONFIG } = ZZZ_CONFIG;
+
+    const STORAGE_KEY = 'zzz_optimal_distribution_calc_v1';
+    const $ = id => document.getElementById(id);
+
+    // Declarative schema for form sections, rows, scaling visibility, defaults, and player props.
+    // field tuple: [inputId, label, playerProp, defaultValue = '0']
+    const AGENT_SCHEMA = [
+        {
+            cls: 'stat-row stat-row-3',
+            fields: [
+                ['charLevel', 'Level', 'characterLevel', '60'],
+                ['baseHp', 'Base HP', 'baseHp'],
+                ['baseDefense', 'Base Def', 'baseDefense']
+            ]
+        },
+        { spaced: true, fields: [['baseAttack', 'Base Attack (Char + Engine)', 'baseAttack']] },
+        { heading: 'Additional Stats', notice: 'Menu/Sheet stats from Core, Disc 2pc, etc.' },
+        { id: 'row-atk', show: ['Attack', 'Rupture'], fields: [['extAtkPct', 'Attack %', 'atkPct'], ['extFlatAtk', 'Flat Attack', 'flatAttack']] },
+        { id: 'row-hp', show: ['HP', 'Rupture'], fields: [['extHpPct', 'HP %', 'hpPct'], ['extFlatHp', 'Flat HP', 'flatHp']] },
+        { id: 'row-def', show: ['Defense'], fields: [['extDefPct', 'DEF %', 'defPct'], ['extFlatDef', 'Flat DEF', 'flatDefense']] },
+        { id: 'row-crit', fields: [['baseCritRate', 'Crit Rate %', 'critRate', '5'], ['baseCritDmg', 'Crit DMG %', 'critDamage', '50']] },
+        { fields: [['extDmgBonus', 'DMG Bonus %', 'damageBonus'], ['skillMultiplier', 'Skill Multiplier (%)', 'skillMultiplier', '100']] },
+        { id: 'row-pen', show: ['Attack', 'HP', 'Defense'], fields: [['basePenRatio', 'PEN Ratio %', 'penRatio'], ['basePen', 'Flat PEN', 'pen']] },
+        { heading: 'In-Combat Buffs', notice: 'Multiplies Menu Stats. Flat adds to end.' },
+        { id: 'row-combat-atk', show: ['Attack', 'Rupture'], fields: [['combatAtkPct', 'Combat Atk Buff %', 'combatAtkPct'], ['combatFlatAtk', 'Combat Flat Atk', 'combatFlatAtk']] },
+        { id: 'row-combat-hp', show: ['HP', 'Rupture'], fields: [['combatHpPct', 'Combat HP Buff %', 'combatHpPct'], ['combatFlatHp', 'Combat Flat HP', 'combatFlatHp']] },
+        { id: 'row-combat-crit', fields: [['combatCritRate', 'Crit Rate %', 'combatCritRate'], ['combatCritDmg', 'Crit DMG %', 'combatCritDmg']] },
+        { id: 'row-combat-sheer', show: ['Rupture'], fields: [['combatSheerForce', 'Sheer Force (Flat)', 'combatSheerForce'], ['combatSheerDmg', 'Sheer DMG %', 'combatSheerDmg']] }
+    ];
+
+    const ENEMY_SCHEMA = [
+        { fields: [['enemyDef', 'Enemy Def', 'enemyDef', '953'], ['defReduction', 'Def Reduction/Ignore (%)', 'defReduction']] },
+        { fields: [['enemyRes', 'Enemy Res (%)', 'enemyRes'], ['dmgTaken', 'Damage Taken (%)', 'damageTaken']] },
+        { fields: [['stunMult', 'Stun Multiplier (%)', 'stunMultiplier', '100']] }
+    ];
+
+    const ALL_NUMERIC_FIELDS = [...AGENT_SCHEMA, ...ENEMY_SCHEMA].flatMap(item => item.fields || []);
+    const NUMERIC_INPUT_IDS = ALL_NUMERIC_FIELDS.map(f => f[0]);
+    const SELECT_INPUT_IDS = ['scalingType', 'startLines', 'lockSlot4', 'lockSlot5', 'lockSlot6'];
+    const ALL_FIELD_IDS = [...SELECT_INPUT_IDS, ...NUMERIC_INPUT_IDS];
+    const VALID_FIELD_SET = new Set(ALL_FIELD_IDS);
+
+    const DEFAULT_VALUES = {};
+    let currentWorker = null;
+    let currentWorkerUrl = null;
+    let hasCalculated = false;
+    let urlSyncTimer = null;
+    let copyResetTimer = null;
+
+    function el(tag, attrs, ...children) {
+        const node = document.createElement(tag);
+        if (attrs) {
+            for (const [key, val] of Object.entries(attrs)) {
+                if (val === undefined || val === null) continue;
+                if (key === 'className') {
+                    node.className = val;
+                } else if (key === 'text') {
+                    node.textContent = val;
+                } else if (key === 'style' && typeof val === 'object') {
+                    Object.assign(node.style, val);
+                } else {
+                    node.setAttribute(key, String(val));
+                }
+            }
+        }
+        for (const child of children) {
+            if (child === undefined || child === null) continue;
+            node.appendChild(typeof child === 'string' ? document.createTextNode(child) : child);
+        }
+        return node;
+    }
+
+    function renderFieldSchema(mountId, schema) {
+        const nodes = schema.flatMap(item => {
+            if (item.heading) {
+                return [
+                    el('h3', { text: item.heading }),
+                    item.notice ? el('div', { className: 'notice', text: item.notice }) : null
+                ];
+            }
+            const makeField = ([id, label, , def = '0']) =>
+                el('div', { className: item.spaced ? 'input-group input-group-spaced' : 'input-group' },
+                    el('label', { for: id, text: label }),
+                    el('input', { type: 'text', id, value: def })
+                );
+
+            if (item.spaced) {
+                return item.fields.map(makeField);
+            }
+            return [
+                el('div', { id: item.id, className: item.cls || 'stat-row' },
+                    ...item.fields.map(makeField)
+                )
+            ];
+        });
+        $(mountId).replaceChildren(...nodes.filter(Boolean));
+    }
+
+    function formatInt(n) {
+        return Math.round(n).toLocaleString();
+    }
+
+    function formatPct(n) {
+        return n.toFixed(1) + '%';
+    }
+
+    function formatMainStatValue(mainKey) {
+        const meta = MAIN_STATS[mainKey];
+        if (!meta) return '';
+        return meta.isPct ? `${meta.value}%` : meta.value.toLocaleString();
+    }
+
+    function formatSubstatValue(subKey, rolls) {
+        const meta = SUB_STATS[subKey];
+        if (!meta) return '';
+        const clean = Number((meta.step * rolls).toFixed(1));
+        return meta.isPct ? `${clean}%` : clean.toLocaleString();
+    }
+
+    // --- MATH EXPRESSION PARSER ---
+    function evaluateMathString(raw) {
+        const trimmed = raw.trim();
+        if (!trimmed) return { valid: true, value: 0 };
+
+        if (/[^0-9.+\-*/()\s]/.test(trimmed) || /[\d.]\s+[\d.]/.test(trimmed)) {
+            return { valid: false, value: 0 };
+        }
+
+        const compact = trimmed.replace(/\s+/g, '');
+        const tokens = compact.match(/\d+\.?\d*|\.\d+|[+\-*/()]/g);
+        if (!tokens || tokens.join('') !== compact) {
+            return { valid: false, value: 0 };
+        }
+
+        let pos = 0;
+        let valid = true;
+        const peek = () => tokens[pos];
+        const consume = () => tokens[pos++];
+
+        function parseExpression() {
+            let val = parseTerm();
+            while (valid && pos < tokens.length && (peek() === '+' || peek() === '-')) {
+                const op = consume();
+                const right = parseTerm();
+                val = (op === '+') ? (val + right) : (val - right);
+            }
+            return val;
+        }
+
+        function parseTerm() {
+            let val = parseFactor();
+            while (valid && pos < tokens.length && (peek() === '*' || peek() === '/')) {
+                const op = consume();
+                const right = parseFactor();
+                if (op === '*') {
+                    val *= right;
+                } else if (right === 0) {
+                    valid = false;
+                    return 0;
+                } else {
+                    val /= right;
+                }
+            }
+            return val;
+        }
+
+        function parseFactor() {
+            if (!valid || pos >= tokens.length) {
+                valid = false;
+                return 0;
+            }
+            const token = peek();
+            if (token === '+') {
+                consume();
+                return parseFactor();
+            }
+            if (token === '-') {
+                consume();
+                return -parseFactor();
+            }
+            if (token === '(') {
+                consume();
+                const val = parseExpression();
+                if (peek() !== ')') {
+                    valid = false;
+                    return 0;
+                }
+                consume();
+                return val;
+            }
+            if (token === '*' || token === '/' || token === ')') {
+                valid = false;
+                return 0;
+            }
+            consume();
+            const num = Number(token);
+            if (!Number.isFinite(num)) {
+                valid = false;
+                return 0;
+            }
+            return num;
+        }
+
+        const result = parseExpression();
+        if (!valid || pos !== tokens.length || !Number.isFinite(result)) {
+            return { valid: false, value: 0 };
+        }
+        return { valid: true, value: result };
+    }
+
+    function parseInputField(id) {
+        const input = $(id);
+        if (!input) return { valid: true, value: 0 };
+        const res = evaluateMathString(input.value);
+        input.classList.toggle('input-invalid', !res.valid);
+        return res;
+    }
+
+    function setError(message) {
+        const banner = $('errorBanner');
+        banner.textContent = message || '';
+        banner.classList.toggle('hidden', !message);
+    }
+
+    function setLoading(isLoading) {
+        $('loading').classList.toggle('hidden', !isLoading);
+        $('output').classList.toggle('is-loading', isLoading);
+    }
+
+    // --- MAIN STAT LOCK OPTIONS ---
+    function toLockOption(key) {
+        return { val: key, label: MAIN_STATS[key].label };
+    }
+
+    function getLockOptions(scaling) {
+        const cfg = SCALING_CONFIG[scaling] || SCALING_CONFIG.Attack;
+        const autoOption = { val: 'Auto', label: 'Auto' };
+        const primary = cfg.lockPrimary.map(toLockOption);
+
+        const slot4 = [
+            autoOption,
+            ...primary,
+            toLockOption(MS.CritRate),
+            toLockOption(MS.CritDamage),
+            toLockOption(MS.AnomalyProficiency)
+        ];
+
+        const slot5 = [
+            autoOption,
+            ...primary,
+            ...(cfg.hasPen ? [toLockOption(MS.PENRatio)] : []),
+            toLockOption(MS.DamageBonus)
+        ];
+
+        const slot6 = [
+            autoOption,
+            ...primary,
+            toLockOption(MS.EnergyRegen),
+            toLockOption(MS.Impact),
+            toLockOption(MS.AnomalyMastery)
+        ];
+
+        return { slot4, slot5, slot6 };
+    }
+
+    function populateSelect(selectId, options) {
+        const select = $(selectId);
+        const prev = select.value;
+        select.replaceChildren(
+            ...options.map(opt => el('option', { value: opt.val, text: opt.label }))
+        );
+        select.value = options.some(opt => opt.val === prev) ? prev : 'Auto';
+    }
+
+    function updateLockOptions(scaling) {
+        const opts = getLockOptions(scaling);
+        populateSelect('lockSlot4', opts.slot4);
+        populateSelect('lockSlot5', opts.slot5);
+        populateSelect('lockSlot6', opts.slot6);
+    }
+
+    // --- UI VISIBILITY & RENDERING ---
+    function updateUI() {
+        const scaling = $('scalingType').value;
+
+        [...AGENT_SCHEMA, ...ENEMY_SCHEMA].forEach(row => {
+            if (row.id && row.show) {
+                $(row.id).classList.toggle('hidden', !row.show.includes(scaling));
+            }
+        });
+
+        updateLockOptions(scaling);
+
+        if (!hasCalculated) {
+            renderBlankResults();
+        }
+    }
+
+    function renderStatsTables(menuStats, combatStats, scaling) {
+        const rows = [
+            { label: 'HP', key: 'hp', fmt: formatInt },
+            { label: 'Attack', key: 'atk', fmt: formatInt },
+            { label: 'Defense', key: 'def', fmt: formatInt },
+            { label: 'Crit Rate', key: 'critRate', fmt: formatPct },
+            { label: 'Crit DMG', key: 'critDamage', fmt: formatPct },
+            { label: 'PEN Ratio', key: 'penRatio', fmt: formatPct },
+            { label: 'PEN', key: 'pen', fmt: formatInt },
+            { label: 'DMG Bonus', key: 'damageBonus', fmt: formatPct }
+        ];
+
+        if (scaling === 'Rupture') {
+            rows.push(
+                { label: 'Sheer Force', key: 'totalSF', fmt: formatInt },
+                { label: 'Sheer DMG%', key: 'sDmg', fmt: formatPct }
+            );
+        }
+
+        const renderTable = (targetId, source) => {
+            $(targetId).replaceChildren(
+                ...rows.map(r => {
+                    const val = source[r.key] !== undefined ? source[r.key] : 0;
+                    return el('div', { className: 'agent-stat-row' },
+                        el('span', { text: r.label }),
+                        el('span', { className: 'val-col', text: r.fmt(val) })
+                    );
+                })
+            );
+        };
+
+        renderTable('menuStatsBody', menuStats);
+        renderTable('combatStatsBody', combatStats);
+    }
+
+    function renderBlankResults() {
+        const scaling = $('scalingType').value;
+        $('resNormalDmg').textContent = '0';
+        $('resCritDmg').textContent = '0';
+        $('resAvgDmg').textContent = '0';
+
+        renderStatsTables({}, {}, scaling);
+
+        $('recommendationsSection').classList.add('hidden');
+        $('preRunNotice').classList.remove('hidden');
+    }
+
+    function renderSubstatPriority(subs) {
+        const container = $('substatBars');
+        const subData = subs
+            .filter(s => s.count > 0 && s.useful)
+            .map(s => ({
+                label: SUB_STATS[s.sub] ? SUB_STATS[s.sub].priorityLabel : s.sub,
+                count: s.count
+            }))
+            .sort((a, b) => b.count - a.count);
+
+        if (subData.length === 0) {
+            container.replaceChildren(
+                el('div', { className: 'notice', text: 'No substats affect damage with current settings (0 damage).' })
+            );
+            return;
+        }
+
+        const max = subData[0].count;
+        container.replaceChildren(
+            ...subData.map(s =>
+                el('div', { className: 'bar-row' },
+                    el('div', { className: 'bar-label', text: s.label }),
+                    el('div', { className: 'bar-track' },
+                        el('div', { className: 'bar-fill', style: { width: `${(s.count / max) * 100}%` } })
+                    ),
+                    el('div', { className: 'bar-val', text: String(s.count) })
+                )
+            )
+        );
+    }
+
+    function renderDiscBreakdown(discDetails) {
+        const grid = $('perDiscGrid');
+        if (!Array.isArray(discDetails)) {
+            grid.replaceChildren();
+            return;
+        }
+
+        const cards = discDetails.map(disc => {
+            const mainMeta = MAIN_STATS[disc.mainStat];
+            const sortedSubs = [...disc.substats].sort((a, b) => {
+                if (a.isFiller !== b.isFiller) return a.isFiller ? 1 : -1;
+                return b.rolls - a.rolls;
+            });
+
+            const subRows = sortedSubs.map(item => {
+                const upgrades = Math.max(0, item.rolls - 1);
+                const subName = item.isFiller
+                    ? 'Any (Filler)'
+                    : (SUB_STATS[item.sub] ? SUB_STATS[item.sub].label : item.sub);
+
+                return el('div', { className: `disc-sub-row${item.isFiller ? ' filler' : ''}` },
+                    el('span', { className: 'disc-sub-left' },
+                        el('span', { text: subName }),
+                        upgrades > 0 ? el('span', { className: 'disc-sub-plus', text: `+${upgrades}` }) : null
+                    ),
+                    el('span', {
+                        className: 'disc-sub-val',
+                        text: item.isFiller ? '\u2014' : formatSubstatValue(item.sub, item.rolls)
+                    })
+                );
+            });
+
+            return el('div', { className: 'disc-card' },
+                el('div', { className: 'disc-card-header' },
+                    el('span', { className: 'disc-card-slot' },
+                        el('span', { className: 'disc-slot-badge', 'aria-hidden': 'true', text: String(disc.slot) }),
+                        `Slot ${disc.slot}`
+                    ),
+                    el('span', { className: 'disc-card-level', text: 'Lv.15' })
+                ),
+                el('div', { className: 'disc-card-main-row' },
+                    el('span', { className: 'disc-main-name', text: mainMeta ? mainMeta.label : disc.mainStat }),
+                    el('span', { className: 'disc-card-main', text: formatMainStatValue(disc.mainStat) })
+                ),
+                el('div', { className: 'disc-sub-list' }, ...subRows)
+            );
+        });
+
+        grid.replaceChildren(...cards);
+    }
+
+    function getDiscRingLabel(mainKey) {
+        const meta = MAIN_STATS[mainKey];
+        if (!meta) return mainKey;
+        return meta.ringLabel || meta.label;
+    }
+
+    function displayResults(res) {
+        $('resNormalDmg').textContent = formatInt(res.dmgNormal);
+        $('resCritDmg').textContent = formatInt(res.dmgCrit);
+        $('resAvgDmg').textContent = formatInt(res.dmgAvg);
+
+        renderStatsTables(res.menuStats, res.combatStats, res.scaling);
+
+        $('preRunNotice').classList.add('hidden');
+        $('recommendationsSection').classList.remove('hidden');
+
+        $('slot4Rec').textContent = getDiscRingLabel(res.main4);
+        $('slot5Rec').textContent = getDiscRingLabel(res.main5);
+        $('slot6Rec').textContent = getDiscRingLabel(res.main6);
+
+        renderSubstatPriority(res.subs);
+        renderDiscBreakdown(res.discDetails);
+    }
+
+    // --- PERSISTENCE & URL SHARING ---
+    function captureDefaults() {
+        ALL_FIELD_IDS.forEach(id => {
+            const node = $(id);
+            if (node) DEFAULT_VALUES[id] = node.value;
+        });
+    }
+
+    function applyDefaultsToFields() {
+        if (DEFAULT_VALUES.scalingType !== undefined) {
+            $('scalingType').value = DEFAULT_VALUES.scalingType;
+        }
+        updateUI();
+
+        ALL_FIELD_IDS.forEach(id => {
+            if (id === 'scalingType') return;
+            const node = $(id);
+            if (node && DEFAULT_VALUES[id] !== undefined) {
+                node.value = DEFAULT_VALUES[id];
+                node.classList.remove('input-invalid');
+            }
+        });
+    }
+
+    function applyStateObject(data) {
+        applyDefaultsToFields();
+
+        const scalingEl = $('scalingType');
+        if (data.scalingType && [...scalingEl.options].some(o => o.value === data.scalingType)) {
+            scalingEl.value = data.scalingType;
+        }
+        updateUI();
+
+        ALL_FIELD_IDS.forEach(id => {
+            if (id === 'scalingType') return;
+            const node = $(id);
+            if (!node || data[id] === undefined) return;
+
+            if (node.tagName === 'SELECT') {
+                if ([...node.options].some(o => o.value === data[id])) {
+                    node.value = data[id];
+                }
+            } else {
+                node.value = (data[id] === '') ? '0' : String(data[id]);
+                parseInputField(id);
+            }
+        });
+    }
+
+    function buildShareHash() {
+        const params = new URLSearchParams();
+        params.set('scalingType', $('scalingType').value);
+
+        ALL_FIELD_IDS.forEach(id => {
+            if (id === 'scalingType') return;
+            const node = $(id);
+            if (!node) return;
+            const val = node.value;
+            if (val !== DEFAULT_VALUES[id]) {
+                params.set(id, val);
+            }
+        });
+
+        return '#' + params.toString();
+    }
+
+    function buildShareUrl() {
+        return window.location.href.split('#')[0] + buildShareHash();
+    }
+
+    function syncUrlHash() {
+        clearTimeout(urlSyncTimer);
+        urlSyncTimer = null;
+        try {
+            history.replaceState(null, '', buildShareHash());
+        } catch {
+            // Ignore history restrictions on restricted origins
+        }
+    }
+
+    function scheduleUrlSync() {
+        clearTimeout(urlSyncTimer);
+        urlSyncTimer = setTimeout(syncUrlHash, 250);
+    }
+
+    function clearUrlHash() {
+        clearTimeout(urlSyncTimer);
+        urlSyncTimer = null;
+        try {
+            history.replaceState(null, '', window.location.pathname + window.location.search);
+        } catch {
+            // Ignore history restrictions
+        }
+    }
+
+    function parseUrlHashState() {
+        const raw = window.location.hash ? window.location.hash.slice(1) : '';
+        if (!raw) return null;
+
+        try {
+            const params = new URLSearchParams(raw);
+            const data = {};
+            let matched = false;
+
+            for (const [key, val] of params.entries()) {
+                if (VALID_FIELD_SET.has(key)) {
+                    data[key] = val;
+                    matched = true;
+                }
+            }
+            return matched ? data : null;
+        } catch {
+            return null;
+        }
+    }
+
+    function saveToStorage() {
+        try {
+            const data = {};
+            ALL_FIELD_IDS.forEach(id => {
+                const node = $(id);
+                if (node) data[id] = node.value;
+            });
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+        } catch {
+            // Ignore storage errors
+        }
+    }
+
+    function loadFromStorage() {
+        try {
+            const raw = localStorage.getItem(STORAGE_KEY);
+            if (!raw) {
+                updateUI();
+                return;
+            }
+            applyStateObject(JSON.parse(raw));
+        } catch {
+            updateUI();
+        }
+    }
+
+    function loadInitialState() {
+        const hashState = parseUrlHashState();
+        if (hashState) {
+            applyStateObject(hashState);
+            optimize({ persist: false });
+            return;
+        }
+        loadFromStorage();
+    }
+
+    function flashCopyButton(label) {
+        const btn = $('copyLinkBtn');
+        btn.textContent = label;
+        btn.classList.add('is-copied');
+        clearTimeout(copyResetTimer);
+        copyResetTimer = setTimeout(() => {
+            btn.textContent = 'Copy Share Link';
+            btn.classList.remove('is-copied');
+        }, 2000);
+    }
+
+    function fallbackCopyText(text) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        ta.style.pointerEvents = 'none';
+        document.body.appendChild(ta);
+        ta.select();
+        ta.setSelectionRange(0, text.length);
+        let ok = false;
+        try {
+            ok = document.execCommand('copy');
+        } catch {
+            ok = false;
+        }
+        document.body.removeChild(ta);
+        return ok;
+    }
+
+    async function copyShareLink() {
+        syncUrlHash();
+        const url = buildShareUrl();
+
+        try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                await navigator.clipboard.writeText(url);
+                flashCopyButton('Link Copied!');
+                return;
+            }
+        } catch {
+            // Fall through to execCommand fallback
+        }
+
+        if (fallbackCopyText(url)) {
+            flashCopyButton('Link Copied!');
+        } else {
+            window.prompt('Copy this share link:', url);
+        }
+    }
+
+    function resetInputs() {
+        try {
+            localStorage.removeItem(STORAGE_KEY);
+        } catch {
+            // Ignore storage errors
+        }
+
+        hasCalculated = false;
+        applyDefaultsToFields();
+        clearUrlHash();
+        cleanupWorker();
+        setLoading(false);
+        setError('');
+    }
+
+    // --- WORKER LIFECYCLE ---
+    function cleanupWorker() {
+        if (currentWorker) {
+            currentWorker.terminate();
+            currentWorker = null;
+        }
+        if (currentWorkerUrl) {
+            URL.revokeObjectURL(currentWorkerUrl);
+            currentWorkerUrl = null;
+        }
+    }
+
+    function collectInputs() {
+        let valid = true;
+        const player = {
+            scaling: $('scalingType').value,
+            anomalyProficiency: 0
+        };
+
+        for (const [id, , prop] of ALL_NUMERIC_FIELDS) {
+            const parsed = parseInputField(id);
+            if (!parsed.valid) valid = false;
+            player[prop] = parsed.value;
+        }
+
+        const startLines = parseInt($('startLines').value, 10);
+        const mainLocks = {
+            slot4: $('lockSlot4').value || 'Auto',
+            slot5: $('lockSlot5').value || 'Auto',
+            slot6: $('lockSlot6').value || 'Auto'
+        };
+
+        return { valid, payload: { player, startLines, mainLocks } };
+    }
+
+    function optimize(options = {}) {
+        const persist = options.persist !== false;
+        const input = collectInputs();
+        if (!input.valid) {
+            cleanupWorker();
+            setLoading(false);
+            setError('Invalid math expression in highlighted field(s). Please fix before calculating.');
+            return;
+        }
+
+        setError('');
+        if (persist) {
+            saveToStorage();
+            syncUrlHash();
+        }
+        setLoading(true);
+        cleanupWorker();
+
+        const sharedSource = $('shared-config').textContent;
+        const workerSource = $('worker-code').textContent;
+        const blob = new Blob([sharedSource, '\n', workerSource], { type: 'application/javascript' });
+        currentWorkerUrl = URL.createObjectURL(blob);
+        currentWorker = new Worker(currentWorkerUrl);
+
+        currentWorker.onmessage = e => {
+            const data = e.data;
+            cleanupWorker();
+            setLoading(false);
+            if (data) {
+                hasCalculated = true;
+                displayResults(data);
+            } else {
+                setError('Optimization returned no result. Check your input values.');
+            }
+        };
+
+        currentWorker.onerror = err => {
+            cleanupWorker();
+            setLoading(false);
+            setError('Optimizer error: ' + (err && err.message ? err.message : 'Unexpected failure.'));
+        };
+
+        currentWorker.postMessage(input.payload);
+    }
+
+    // --- INITIALIZATION & EVENT LISTENERS ---
+    function bindEvents() {
+        $('scalingType').addEventListener('change', () => {
+            updateUI();
+            saveToStorage();
+            syncUrlHash();
+        });
+
+        ['startLines', 'lockSlot4', 'lockSlot5', 'lockSlot6'].forEach(id => {
+            $(id).addEventListener('change', () => {
+                saveToStorage();
+                syncUrlHash();
+            });
+        });
+
+        NUMERIC_INPUT_IDS.forEach(id => {
+            const input = $(id);
+            input.addEventListener('focus', () => {
+                if (input.value.trim() === '0') {
+                    input.value = '';
+                }
+            });
+            input.addEventListener('blur', () => {
+                if (input.value.trim() === '') {
+                    input.value = '0';
+                    parseInputField(id);
+                    saveToStorage();
+                    scheduleUrlSync();
+                }
+            });
+            input.addEventListener('input', () => {
+                parseInputField(id);
+                saveToStorage();
+                scheduleUrlSync();
+            });
+            input.addEventListener('keydown', e => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    optimize();
+                }
+            });
+        });
+
+        $('calculateBtn').addEventListener('click', () => optimize());
+        $('copyLinkBtn').addEventListener('click', copyShareLink);
+        $('resetBtn').addEventListener('click', resetInputs);
+
+        window.addEventListener('hashchange', () => {
+            const hashState = parseUrlHashState();
+            if (hashState) {
+                setError('');
+                applyStateObject(hashState);
+                optimize({ persist: false });
+            } else {
+                hasCalculated = false;
+                setError('');
+                loadFromStorage();
+            }
+        });
+
+        window.addEventListener('pagehide', cleanupWorker);
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+        renderFieldSchema('agentInputs', AGENT_SCHEMA);
+        renderFieldSchema('enemyInputs', ENEMY_SCHEMA);
+        captureDefaults();
+        loadInitialState();
+        bindEvents();
+    });
+})();
+</script>
+</body>
+</html>
