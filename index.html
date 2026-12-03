@@ -166,6 +166,9 @@
         .stat-row-3 {
             grid-template-columns: repeat(3, minmax(0, 1fr));
         }
+        .stat-row + .notice {
+            margin: -6px 0 12px;
+        }
         .hidden { display: none !important; }
 
         .btn, .btn-secondary {
@@ -622,11 +625,20 @@
                 grid-template-columns: repeat(3, minmax(0, 1fr));
                 gap: clamp(10px, 2cqi, 15px);
             }
+            .results-header.is-armorer {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
             .stat-card { padding: clamp(10px, 2.2cqi, 15px); }
             .stat-card strong { font-size: clamp(1.1rem, 3.8cqi, 1.4rem); }
         }
 
         @container results (min-width: 580px) {
+            .results-header.is-armorer {
+                grid-template-columns: repeat(4, minmax(0, 1fr));
+            }
+            .results-header.is-armorer .stat-card strong {
+                font-size: clamp(1.0rem, 3.0cqi, 1.3rem);
+            }
             .per-disc-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
         }
 
@@ -681,6 +693,7 @@
             <select id="scalingType">
                 <option value="Attack">Attack</option>
                 <option value="Rupture">Rupture</option>
+                <option value="Armorer">Armorer</option>
             </select>
         </div>
         <div id="agentInputs"></div>
@@ -698,14 +711,18 @@
 
         <div id="output">
             <!-- Damage Numbers -->
-            <div class="results-header">
+            <div id="resultsHeader" class="results-header">
                 <div class="stat-card">
                     <small>Normal Hit</small>
                     <strong id="resNormalDmg">0</strong>
                 </div>
                 <div class="stat-card">
-                    <small>Crit Hit</small>
+                    <small id="critHitLabel">Crit Hit</small>
                     <strong id="resCritDmg">0</strong>
+                </div>
+                <div id="lacerationHitCard" class="stat-card hidden">
+                    <small>Double Crit</small>
+                    <strong id="resLacDmg">0</strong>
                 </div>
                 <div class="stat-card avg">
                     <small>Average Damage</small>
@@ -903,6 +920,8 @@
         const SCALING_CONFIG = Object.freeze({
             Attack: Object.freeze({
                 hasPen: true,
+                critDmgToCritRate: 0,
+                critRateCap: 100,
                 lockPrimary: Object.freeze([MS.Attack]),
                 slotCandidates: Object.freeze({
                     4: Object.freeze([MS.Attack, MS.CritRate, MS.CritDamage]),
@@ -912,11 +931,24 @@
             }),
             Rupture: Object.freeze({
                 hasPen: false,
+                critDmgToCritRate: 0,
+                critRateCap: 100,
                 lockPrimary: Object.freeze([MS.HP, MS.Attack]),
                 slotCandidates: Object.freeze({
                     4: Object.freeze([MS.HP, MS.Attack, MS.CritRate, MS.CritDamage]),
                     5: Object.freeze([MS.HP, MS.Attack, MS.DamageBonus]),
                     6: Object.freeze([MS.HP, MS.Attack])
+                })
+            }),
+            Armorer: Object.freeze({
+                hasPen: true,
+                critDmgToCritRate: 0.35,
+                critRateCap: 200,
+                lockPrimary: Object.freeze([MS.Defense]),
+                slotCandidates: Object.freeze({
+                    4: Object.freeze([MS.CritRate, MS.CritDamage, MS.Defense]),
+                    5: Object.freeze([MS.Defense, MS.PENRatio, MS.DamageBonus]),
+                    6: Object.freeze([MS.Defense])
                 })
             })
         });
@@ -938,6 +970,11 @@
 
     const { MS, SUB, MAIN_STATS, SUB_STATS, SCALING_CONFIG, LINEAR_CANDIDATES } = ZZZ_CONFIG;
 
+    // For Armorer: 1 CR roll = 2.4% (10 * 0.24%), 1 CD roll = 4.8% * 0.35 = 1.68% (7 * 0.24%).
+    const CR_UNIT_STEP = 0.24;
+    const CR_UNITS_PER_CR = 10;
+    const CR_UNITS_PER_CD = 7;
+
     function clamp(val, min, max) {
         return Math.min(Math.max(val, min), max);
     }
@@ -945,6 +982,7 @@
     function resetMutableStats(dst, src) {
         dst.combatFlatHp = src.combatFlatHp;
         dst.combatFlatAtk = src.combatFlatAtk;
+        dst.combatFlatDef = src.combatFlatDef;
         dst.flatDefense = src.flatDefense;
         dst.combatSheerForce = src.combatSheerForce;
         dst.critRate = src.critRate;
@@ -969,6 +1007,7 @@
     function getLinearWeight(subKey, p) {
         const atkBuffMult = 1 + (p.combatAtkPct / 100);
         const hpBuffMult = 1 + (p.combatHpPct / 100);
+        const defBuffMult = 1 + (p.combatDefPct / 100);
 
         switch (p.scaling) {
             case 'Attack':
@@ -980,6 +1019,10 @@
                 if (subKey === SUB.FlatHP) return 0.1 * SUB_STATS[SUB.FlatHP].step * hpBuffMult;
                 if (subKey === SUB.Attack) return 0.3 * (SUB_STATS[SUB.Attack].step / 100) * p.baseAttack * atkBuffMult;
                 if (subKey === SUB.FlatAttack) return 0.3 * SUB_STATS[SUB.FlatAttack].step * atkBuffMult;
+                return 0;
+            case 'Armorer':
+                if (subKey === SUB.Defense) return (SUB_STATS[SUB.Defense].step / 100) * p.baseDefense * defBuffMult;
+                if (subKey === SUB.FlatDefense) return SUB_STATS[SUB.FlatDefense].step * defBuffMult;
                 return 0;
             default:
                 return 0;
@@ -993,6 +1036,9 @@
                 break;
             case 'Rupture':
                 p.combatSheerForce += linearGain;
+                break;
+            case 'Armorer':
+                p.combatFlatDef += linearGain;
                 break;
         }
     }
@@ -1013,11 +1059,18 @@
         const menuHp = (p.baseHp * (1 + p.hpPct / 100)) + p.flatHp;
         const menuAtk = (p.baseAttack * (1 + p.atkPct / 100)) + p.flatAttack;
         const menuDef = (p.baseDefense * (1 + p.defPct / 100)) + p.flatDefense;
-        const finalAtk = (menuAtk * (1 + p.combatAtkPct / 100)) + p.combatFlatAtk;
         const finalHp = (menuHp * (1 + p.combatHpPct / 100)) + p.combatFlatHp;
+        const finalAtk = (menuAtk * (1 + p.combatAtkPct / 100)) + p.combatFlatAtk;
+        const finalDef = (menuDef * (1 + p.combatDefPct / 100)) + p.combatFlatDef;
         const menuSF = (menuHp * 0.1) + (menuAtk * 0.3);
         const finalSF = (finalHp * 0.1) + (finalAtk * 0.3) + p.combatSheerForce;
-        return { menuHp, menuAtk, menuDef, finalHp, finalAtk, menuSF, finalSF };
+        return { menuHp, menuAtk, menuDef, finalHp, finalAtk, finalDef, menuSF, finalSF };
+    }
+
+    function getEffectiveMenuCritRate(p) {
+        const cfg = SCALING_CONFIG[p.scaling];
+        const ratio = (cfg && cfg.critDmgToCritRate) ? cfg.critDmgToCritRate : 0;
+        return p.critRate + (p.critDamage * ratio);
     }
 
     function computeEffectiveDef(p) {
@@ -1038,6 +1091,11 @@
         if (p.scaling === 'Rupture') {
             const sheerDmgMult = Math.max(0, 1 + (p.combatSheerDmg / 100));
             nonCritDmg = stats.finalSF * skillMult * dmgBonusMult * resMult * dmgTakenMult * stunMult * sheerDmgMult;
+        } else if (p.scaling === 'Armorer') {
+            const eDef = computeEffectiveDef(p);
+            const defMult = p.levelFactor / (eDef + p.levelFactor);
+            const sharpDmgMult = Math.max(0, 1 + (p.combatSharpDmg / 100));
+            nonCritDmg = stats.finalDef * skillMult * dmgBonusMult * resMult * defMult * dmgTakenMult * stunMult * sharpDmgMult;
         } else {
             const eDef = computeEffectiveDef(p);
             const defMult = p.levelFactor / (eDef + p.levelFactor);
@@ -1049,34 +1107,59 @@
 
     function computeDamageBreakdown(p) {
         const nonCritDmg = computeNonCritDamage(p);
-        const cRate = clamp(p.critRate + p.combatCritRate, 0, 100) / 100;
+        const totalCritRate = getEffectiveMenuCritRate(p) + p.combatCritRate;
+
+        if (p.scaling === 'Armorer') {
+            const lacBonus = Math.max(0, (p.lacerationDmg + p.combatLacerationDmg) / 100);
+            const lacMult = 1 + lacBonus;
+            const p1 = clamp(totalCritRate, 0, 100) / 100;
+            const p2 = clamp(totalCritRate - 100, 0, 100) / 100;
+            const critDmg = nonCritDmg * lacMult;
+            const lacerationDmg = critDmg * lacMult;
+            const avgDmg = nonCritDmg * (1 + p1 * lacBonus) * (1 + p2 * lacBonus);
+            return { normal: nonCritDmg, crit: critDmg, laceration: lacerationDmg, avg: avgDmg };
+        }
+
+        const cRate = clamp(totalCritRate, 0, 100) / 100;
         const cDmgMult = Math.max(0, 1 + ((p.critDamage + p.combatCritDmg) / 100));
         const critDmg = nonCritDmg * cDmgMult;
         const avgDmg = ((cRate * cDmgMult) + (1 - cRate)) * nonCritDmg;
-        return { normal: nonCritDmg, crit: critDmg, avg: avgDmg };
+        return { normal: nonCritDmg, crit: critDmg, laceration: 0, avg: avgDmg };
     }
 
-    function isSubUseful(sub, afterMains, hasPen, maxCR, maxPEN, dmgAvg) {
+    function isSubUseful(sub, afterMains, bounds, dmgAvg) {
         if (dmgAvg <= 0) return false;
-        if (sub === SUB.CritRate) return maxCR > 0;
-        if (sub === SUB.CritDamage) return true;
-        if (sub === SUB.PEN) return hasPen && maxPEN > 0;
+        if (sub === SUB.CritRate) return bounds.maxCR > 0;
+        if (sub === SUB.CritDamage) return bounds.isArmorer ? (bounds.maxCD > 0) : true;
+        if (sub === SUB.PEN) return bounds.hasPen && bounds.maxPEN > 0;
         return getLinearWeight(sub, afterMains) > 0;
     }
 
     // ==================== Exact Dynamic Programming Core ====================
 
-    function buildOptionsForDisc(mainStat, afterMains, upgradeBudget, maxTotalCR, maxTotalPEN, hasPen) {
+    function buildOptionsForDisc(mainStat, afterMains, upgradeBudget, bounds) {
         const options = [];
         const maxPerDisc = 1 + upgradeBudget;
-        const penLimit = hasPen ? Math.min(maxPerDisc, maxTotalPEN) : 0;
-        const crLimit = (mainStat === MS.CritRate) ? 0 : Math.min(maxPerDisc, maxTotalCR);
-        const cdLimit = (mainStat === MS.CritDamage) ? 0 : maxPerDisc;
+        const penLimit = bounds.hasPen ? Math.min(maxPerDisc, bounds.maxPEN) : 0;
+
+        let crLimit, cdLimit;
+        if (bounds.isArmorer) {
+            crLimit = (mainStat === MS.CritRate || bounds.maxDim1 === 0)
+                ? 0
+                : Math.min(maxPerDisc, Math.ceil(bounds.maxDim1 / CR_UNITS_PER_CR));
+            cdLimit = (mainStat === MS.CritDamage || bounds.maxDim1 === 0)
+                ? 0
+                : Math.min(maxPerDisc, Math.ceil(bounds.maxDim1 / CR_UNITS_PER_CD));
+        } else {
+            crLimit = (mainStat === MS.CritRate) ? 0 : Math.min(maxPerDisc, bounds.maxCR);
+            cdLimit = (mainStat === MS.CritDamage) ? 0 : maxPerDisc;
+        }
 
         const linearCandidates = getEligibleLinearSubstats(mainStat, afterMains);
 
-        for (let c = 0; c <= crLimit; c++) {
-            for (let k = 0; k <= cdLimit; k++) {
+        // Outer CD loop ensures CR wins equal-value cap ties over CD on Armorer.
+        for (let k = 0; k <= cdLimit; k++) {
+            for (let c = 0; c <= crLimit; c++) {
                 for (let pn = 0; pn <= penLimit; pn++) {
                     const usedSlots = (c > 0 ? 1 : 0) + (k > 0 ? 1 : 0) + (pn > 0 ? 1 : 0);
                     const usedUpgs = (c > 1 ? c - 1 : 0) + (k > 1 ? k - 1 : 0) + (pn > 1 ? pn - 1 : 0);
@@ -1102,6 +1185,8 @@
                         crRolls: c,
                         cdRolls: k,
                         penRolls: pn,
+                        dim1: bounds.isArmorer ? (CR_UNITS_PER_CR * c + CR_UNITS_PER_CD * k) : c,
+                        dim2: bounds.isArmorer ? 0 : k,
                         linearGain,
                         rollPairs
                     });
@@ -1112,30 +1197,57 @@
     }
 
     function computeDpBounds(afterMains, discCount, upgradeBudget) {
-        const scalingMeta = SCALING_CONFIG[afterMains.scaling];
-        const hasPen = scalingMeta ? scalingMeta.hasPen : true;
+        const scalingMeta = SCALING_CONFIG[afterMains.scaling] || SCALING_CONFIG.Attack;
+        const hasPen = scalingMeta.hasPen;
+        const isArmorer = afterMains.scaling === 'Armorer';
         const maxPerDisc = 1 + upgradeBudget;
         const maxTotalRolls = discCount * maxPerDisc;
 
-        const effectiveCR = afterMains.critRate + afterMains.combatCritRate;
-        const maxCR = (effectiveCR >= 100.0)
-            ? 0
-            : Math.min(maxTotalRolls, Math.max(0, Math.ceil(((100.0 - effectiveCR) / SUB_STATS[SUB.CritRate].step) - 1e-12)));
-        const maxCD = maxTotalRolls;
+        const effectiveCR = getEffectiveMenuCritRate(afterMains) + afterMains.combatCritRate;
         const maxPEN = hasPen
             ? Math.min(maxTotalRolls, Math.max(0, Math.ceil((computeEffectiveDef(afterMains) / SUB_STATS[SUB.PEN].step) - 1e-12)))
             : 0;
 
-        const stridePEN = maxPEN + 1;
-        const strideCD = (maxCD + 1) * stridePEN;
-        const totalStates = (maxCR + 1) * strideCD;
+        let maxDim1, maxDim2, maxCR, maxCD;
+        if (isArmorer) {
+            const lacBonus = Math.max(0, (afterMains.lacerationDmg + afterMains.combatLacerationDmg) / 100);
+            const rawMaxDim1 = (effectiveCR >= scalingMeta.critRateCap || lacBonus <= 0)
+                ? 0
+                : Math.max(0, Math.ceil(((scalingMeta.critRateCap - effectiveCR) / CR_UNIT_STEP) - 1e-12));
+            maxDim1 = Math.min(discCount * (CR_UNITS_PER_CR * maxPerDisc + CR_UNITS_PER_CD), rawMaxDim1);
+            maxDim2 = 0;
+            maxCR = maxDim1;
+            maxCD = maxDim1;
+        } else {
+            maxCR = (effectiveCR >= scalingMeta.critRateCap)
+                ? 0
+                : Math.min(maxTotalRolls, Math.max(0, Math.ceil(((scalingMeta.critRateCap - effectiveCR) / SUB_STATS[SUB.CritRate].step) - 1e-12)));
+            maxCD = maxTotalRolls;
+            maxDim1 = maxCR;
+            maxDim2 = maxCD;
+        }
 
-        return { hasPen, maxCR, maxCD, maxPEN, stridePEN, strideCD, totalStates };
+        const stridePEN = maxPEN + 1;
+        const strideDim2 = (maxDim2 + 1) * stridePEN;
+        const totalStates = (maxDim1 + 1) * strideDim2;
+
+        return {
+            isArmorer,
+            hasPen,
+            maxCR,
+            maxCD,
+            maxPEN,
+            maxDim1,
+            maxDim2,
+            stridePEN,
+            strideDim2,
+            totalStates
+        };
     }
 
     function runDpTransitions(afterMains, mains, upgradeBudget, bounds) {
         const n = mains.length;
-        const { hasPen, maxCR, maxCD, maxPEN, stridePEN, strideCD, totalStates } = bounds;
+        const { isArmorer, maxDim1, maxDim2, maxPEN, stridePEN, strideDim2, totalStates } = bounds;
 
         let dp = new Float64Array(totalStates);
         dp.fill(-Infinity);
@@ -1144,65 +1256,73 @@
         let nextDp = new Float64Array(totalStates);
         const choiceIdx = new Int16Array(n * totalStates);
         choiceIdx.fill(-1);
+        const parentPos = new Int32Array(n * totalStates);
+        parentPos.fill(-1);
 
         const allOptions = new Array(n);
-        let currMaxCR = 0;
-        let currMaxCD = 0;
+        let currMaxD1 = 0;
+        let currMaxD2 = 0;
         let currMaxPEN = 0;
 
         for (let d = 0; d < n; d++) {
-            const opts = buildOptionsForDisc(mains[d], afterMains, upgradeBudget, maxCR, maxPEN, hasPen);
+            const opts = buildOptionsForDisc(mains[d], afterMains, upgradeBudget, bounds);
             allOptions[d] = opts;
 
             const optLen = opts.length;
-            const optCR = new Int32Array(optLen);
-            const optCD = new Int32Array(optLen);
+            const optD1 = new Int32Array(optLen);
+            const optD2 = new Int32Array(optLen);
             const optPEN = new Int32Array(optLen);
-            const optOffset = new Int32Array(optLen);
             const optGain = new Float64Array(optLen);
 
-            let stepMaxCR = 0;
-            let stepMaxCD = 0;
+            let stepMaxD1 = 0;
+            let stepMaxD2 = 0;
             let stepMaxPEN = 0;
 
             for (let idx = 0; idx < optLen; idx++) {
                 const o = opts[idx];
-                optCR[idx] = o.crRolls;
-                optCD[idx] = o.cdRolls;
+                optD1[idx] = o.dim1;
+                optD2[idx] = o.dim2;
                 optPEN[idx] = o.penRolls;
-                optOffset[idx] = o.crRolls * strideCD + o.cdRolls * stridePEN + o.penRolls;
                 optGain[idx] = o.linearGain;
 
-                if (o.crRolls > stepMaxCR) stepMaxCR = o.crRolls;
-                if (o.cdRolls > stepMaxCD) stepMaxCD = o.cdRolls;
+                if (o.dim1 > stepMaxD1) stepMaxD1 = o.dim1;
+                if (o.dim2 > stepMaxD2) stepMaxD2 = o.dim2;
                 if (o.penRolls > stepMaxPEN) stepMaxPEN = o.penRolls;
             }
 
             nextDp.fill(-Infinity);
             const dBase = d * totalStates;
 
-            for (let cr = 0; cr <= currMaxCR; cr++) {
-                const crOff = cr * strideCD;
-                for (let cd = 0; cd <= currMaxCD; cd++) {
-                    const cdOff = crOff + cd * stridePEN;
+            for (let d1 = 0; d1 <= currMaxD1; d1++) {
+                const d1Off = d1 * strideDim2;
+                const d1AtCap = isArmorer && d1 >= maxDim1;
+
+                for (let d2 = 0; d2 <= currMaxD2; d2++) {
+                    const d2Off = d1Off + d2 * stridePEN;
                     for (let pn = 0; pn <= currMaxPEN; pn++) {
-                        const pos = cdOff + pn;
+                        const pos = d2Off + pn;
                         const baseVal = dp[pos];
                         if (baseVal === -Infinity) continue;
 
                         for (let idx = 0; idx < optLen; idx++) {
-                            const ncr = cr + optCR[idx];
-                            if (ncr > maxCR) continue;
-                            const ncd = cd + optCD[idx];
-                            if (ncd > maxCD) continue;
+                            const od1 = optD1[idx];
+                            if (d1AtCap && od1 > 0) continue;
+
+                            const nd1 = isArmorer ? Math.min(maxDim1, d1 + od1) : (d1 + od1);
+                            if (nd1 > maxDim1) continue;
+
+                            const nd2 = d2 + optD2[idx];
+                            if (nd2 > maxDim2) continue;
+
                             const npn = pn + optPEN[idx];
                             if (npn > maxPEN) continue;
 
                             const candVal = baseVal + optGain[idx];
-                            const nextPos = pos + optOffset[idx];
+                            const nextPos = nd1 * strideDim2 + nd2 * stridePEN + npn;
                             if (candVal > nextDp[nextPos]) {
                                 nextDp[nextPos] = candVal;
                                 choiceIdx[dBase + nextPos] = idx;
+                                parentPos[dBase + nextPos] = pos;
                             }
                         }
                     }
@@ -1211,68 +1331,65 @@
 
             [dp, nextDp] = [nextDp, dp];
 
-            currMaxCR = Math.min(maxCR, currMaxCR + stepMaxCR);
-            currMaxCD = Math.min(maxCD, currMaxCD + stepMaxCD);
+            currMaxD1 = Math.min(maxDim1, currMaxD1 + stepMaxD1);
+            currMaxD2 = Math.min(maxDim2, currMaxD2 + stepMaxD2);
             currMaxPEN = Math.min(maxPEN, currMaxPEN + stepMaxPEN);
         }
 
-        return { dp, choiceIdx, allOptions, currMaxCR, currMaxCD, currMaxPEN };
+        return { dp, choiceIdx, parentPos, allOptions, currMaxD1, currMaxD2, currMaxPEN };
     }
 
     function findBestEndpoint(afterMains, dpState, bounds) {
-        const { dp, currMaxCR, currMaxCD, currMaxPEN } = dpState;
-        const { strideCD, stridePEN } = bounds;
+        const { dp, currMaxD1, currMaxD2, currMaxPEN } = dpState;
+        const { isArmorer, strideDim2, stridePEN } = bounds;
         const crStep = SUB_STATS[SUB.CritRate].step;
         const cdStep = SUB_STATS[SUB.CritDamage].step;
         const penStep = SUB_STATS[SUB.PEN].step;
 
         let bestDamage = -Infinity;
-        let bestCR = 0;
-        let bestCD = 0;
-        let bestPEN = 0;
+        let bestPos = 0;
 
         const evalPlayer = { ...afterMains };
-        for (let cr = 0; cr <= currMaxCR; cr++) {
-            const crOff = cr * strideCD;
-            for (let cd = 0; cd <= currMaxCD; cd++) {
-                const cdOff = crOff + cd * stridePEN;
+        for (let d1 = 0; d1 <= currMaxD1; d1++) {
+            const d1Off = d1 * strideDim2;
+            for (let d2 = 0; d2 <= currMaxD2; d2++) {
+                const d2Off = d1Off + d2 * stridePEN;
                 for (let pn = 0; pn <= currMaxPEN; pn++) {
-                    const linearGain = dp[cdOff + pn];
+                    const pos = d2Off + pn;
+                    const linearGain = dp[pos];
                     if (linearGain === -Infinity) continue;
 
                     resetMutableStats(evalPlayer, afterMains);
-                    evalPlayer.critRate += crStep * cr;
-                    evalPlayer.critDamage += cdStep * cd;
+                    if (isArmorer) {
+                        evalPlayer.critRate += CR_UNIT_STEP * d1;
+                    } else {
+                        evalPlayer.critRate += crStep * d1;
+                        evalPlayer.critDamage += cdStep * d2;
+                    }
                     evalPlayer.pen += penStep * pn;
                     applyLinearGain(evalPlayer, linearGain);
 
                     const dmg = computeDamageBreakdown(evalPlayer).avg;
                     if (dmg > bestDamage) {
                         bestDamage = dmg;
-                        bestCR = cr;
-                        bestCD = cd;
-                        bestPEN = pn;
+                        bestPos = pos;
                     }
                 }
             }
         }
 
-        return { bestCR, bestCD, bestPEN };
+        return bestPos;
     }
 
-    function reconstructBuild(basePlayer, afterMains, mains, bounds, dpState, best) {
+    function reconstructBuild(basePlayer, afterMains, mains, bounds, dpState, bestPos) {
         const n = mains.length;
         const chosenOptions = new Array(n);
-        let { bestCR: cr, bestCD: cd, bestPEN: pn } = best;
+        let pos = bestPos;
 
         for (let d = n - 1; d >= 0; d--) {
-            const pos = cr * bounds.strideCD + cd * bounds.stridePEN + pn;
             const idx = dpState.choiceIdx[d * bounds.totalStates + pos];
-            const opt = dpState.allOptions[d][idx];
-            chosenOptions[d] = opt;
-            cr -= opt.crRolls;
-            cd -= opt.cdRolls;
-            pn -= opt.penRolls;
+            chosenOptions[d] = dpState.allOptions[d][idx];
+            pos = dpState.parentPos[d * bounds.totalStates + pos];
         }
 
         const finalPlayer = { ...basePlayer };
@@ -1302,7 +1419,7 @@
         const allSubs = Object.values(SUB);
         for (let i = 0; i < allSubs.length; i++) {
             const sub = allSubs[i];
-            usefulSubs[sub] = isSubUseful(sub, afterMains, bounds.hasPen, bounds.maxCR, bounds.maxPEN, dmgBreakdown.avg);
+            usefulSubs[sub] = isSubUseful(sub, afterMains, bounds, dmgBreakdown.avg);
         }
 
         for (let d = 0; d < n; d++) {
@@ -1331,9 +1448,9 @@
 
         const bounds = computeDpBounds(afterMains, mains.length, upgradeBudget);
         const dpState = runDpTransitions(afterMains, mains, upgradeBudget, bounds);
-        const bestEndpoint = findBestEndpoint(afterMains, dpState, bounds);
+        const bestPos = findBestEndpoint(afterMains, dpState, bounds);
 
-        return reconstructBuild(basePlayer, afterMains, mains, bounds, dpState, bestEndpoint);
+        return reconstructBuild(basePlayer, afterMains, mains, bounds, dpState, bestPos);
     }
 
     function getMainCandidates(scaling, slot, lockValue) {
@@ -1390,6 +1507,8 @@
     function formatWorkerResult(result) {
         const fp = result.player;
         const stats = computeStatTotals(fp);
+        const menuCritRate = getEffectiveMenuCritRate(fp);
+        const isArmorer = fp.scaling === 'Armorer';
 
         return {
             scaling: fp.scaling,
@@ -1405,30 +1524,35 @@
             topCombinations: result.topCombinations,
             dmgNormal: result.breakdown.normal,
             dmgCrit: result.breakdown.crit,
+            dmgLac: result.breakdown.laceration,
             dmgAvg: result.breakdown.avg,
             menuStats: {
                 hp: stats.menuHp,
                 atk: stats.menuAtk,
                 def: stats.menuDef,
-                critRate: fp.critRate,
+                critRate: menuCritRate,
                 critDamage: fp.critDamage,
                 penRatio: fp.penRatio,
                 pen: fp.pen,
                 damageBonus: fp.damageBonus,
                 sDmg: 0,
-                totalSF: stats.menuSF
+                totalSF: stats.menuSF,
+                lacerationDmg: isArmorer ? fp.lacerationDmg : 0,
+                sharpDmg: 0
             },
             combatStats: {
                 hp: stats.finalHp,
                 atk: stats.finalAtk,
-                def: stats.menuDef,
-                critRate: fp.critRate + fp.combatCritRate,
-                critDamage: fp.critDamage + fp.combatCritDmg,
+                def: stats.finalDef,
+                critRate: menuCritRate + fp.combatCritRate,
+                critDamage: isArmorer ? fp.critDamage : (fp.critDamage + fp.combatCritDmg),
                 penRatio: fp.penRatio,
                 pen: fp.pen,
                 damageBonus: fp.damageBonus,
                 sDmg: fp.combatSheerDmg,
-                totalSF: stats.finalSF
+                totalSF: stats.finalSF,
+                lacerationDmg: isArmorer ? (fp.lacerationDmg + fp.combatLacerationDmg) : 0,
+                sharpDmg: isArmorer ? fp.combatSharpDmg : 0
             }
         };
     }
@@ -1458,7 +1582,7 @@
     const $ = id => document.getElementById(id);
 
     // Declarative schema for form sections, rows, scaling visibility, defaults, and player props.
-    // field tuple: [inputId, label, playerProp, defaultValue = '0']
+    // Field tuple: [inputId, label, playerProp, defaultValue = '0', showScalings?]
     const AGENT_SCHEMA = [
         {
             cls: 'stat-row stat-row-3',
@@ -1468,17 +1592,30 @@
                 ['baseDefense', 'Base Def', 'baseDefense']
             ]
         },
-        { spaced: true, fields: [['baseAttack', 'Base Attack (Char + Engine)', 'baseAttack']] },
+        { id: 'notice-armorer-def', show: ['Armorer'], notice: 'Include W-Engine Base DEF in Base Def (e.g. "441 + 431").' },
+        { id: 'row-base-atk', show: ['Attack', 'Rupture'], spaced: true, fields: [['baseAttack', 'Base Attack (Char + Engine)', 'baseAttack']] },
         { heading: 'Additional Stats', notice: 'Menu/Sheet stats from Core, Disc 2pc, etc.' },
         { id: 'row-atk', show: ['Attack', 'Rupture'], fields: [['extAtkPct', 'Attack %', 'atkPct'], ['extFlatAtk', 'Flat Attack', 'flatAttack']] },
         { id: 'row-hp', show: ['Rupture'], fields: [['extHpPct', 'HP %', 'hpPct'], ['extFlatHp', 'Flat HP', 'flatHp']] },
+        { id: 'row-def', show: ['Armorer'], fields: [['extDefPct', 'DEF %', 'defPct'], ['extFlatDef', 'Flat Def', 'flatDefense']] },
         { id: 'row-crit', fields: [['baseCritRate', 'Crit Rate %', 'critRate', '5'], ['baseCritDmg', 'Crit DMG %', 'critDamage', '50']] },
+        { id: 'notice-armorer-crit', show: ['Armorer'], notice: '0.35× Initial CRIT DMG adds to Menu CRIT Rate (enter pre-conversion CRIT Rate, e.g. 33.8% at Core F).' },
         { fields: [['extDmgBonus', 'DMG Bonus %', 'damageBonus'], ['skillMultiplier', 'Skill Multiplier (%)', 'skillMultiplier', '100']] },
-        { id: 'row-pen', show: ['Attack'], fields: [['basePenRatio', 'PEN Ratio %', 'penRatio'], ['basePen', 'Flat PEN', 'pen']] },
+        { id: 'row-pen', show: ['Attack', 'Armorer'], fields: [['basePenRatio', 'PEN Ratio %', 'penRatio'], ['basePen', 'Flat PEN', 'pen']] },
+        { id: 'row-laceration', show: ['Armorer'], spaced: true, fields: [['baseLacerationDmg', 'Base Laceration DMG %', 'lacerationDmg', '150']] },
         { heading: 'In-Combat Buffs', notice: 'Multiplies Menu Stats. Flat adds to end.' },
         { id: 'row-combat-atk', show: ['Attack', 'Rupture'], fields: [['combatAtkPct', 'Combat Atk Buff %', 'combatAtkPct'], ['combatFlatAtk', 'Combat Flat Atk', 'combatFlatAtk']] },
         { id: 'row-combat-hp', show: ['Rupture'], fields: [['combatHpPct', 'Combat HP Buff %', 'combatHpPct'], ['combatFlatHp', 'Combat Flat HP', 'combatFlatHp']] },
-        { id: 'row-combat-crit', fields: [['combatCritRate', 'Crit Rate %', 'combatCritRate'], ['combatCritDmg', 'Crit DMG %', 'combatCritDmg']] },
+        { id: 'row-combat-def', show: ['Armorer'], fields: [['combatDefPct', 'Combat Def Buff %', 'combatDefPct'], ['combatFlatDef', 'Combat Flat Def', 'combatFlatDef']] },
+        {
+            id: 'row-combat-crit',
+            fields: [
+                ['combatCritRate', 'Crit Rate %', 'combatCritRate'],
+                ['combatCritDmg', 'Crit DMG %', 'combatCritDmg', '0', ['Attack', 'Rupture']],
+                ['combatLacerationDmg', 'Laceration DMG %', 'combatLacerationDmg', '0', ['Armorer']]
+            ]
+        },
+        { id: 'row-combat-sharp', show: ['Armorer'], spaced: true, fields: [['combatSharpDmg', 'Sharp DMG %', 'combatSharpDmg']] },
         { id: 'row-combat-sheer', show: ['Rupture'], fields: [['combatSheerForce', 'Sheer Force (Flat)', 'combatSheerForce'], ['combatSheerDmg', 'Sheer DMG %', 'combatSheerDmg']] }
     ];
 
@@ -1488,8 +1625,16 @@
         { fields: [['stunMult', 'Stun Multiplier (%)', 'stunMultiplier', '100']] }
     ];
 
-    const ALL_NUMERIC_FIELDS = [...AGENT_SCHEMA, ...ENEMY_SCHEMA].flatMap(item => item.fields || []);
-    const NUMERIC_INPUT_IDS = ALL_NUMERIC_FIELDS.map(f => f[0]);
+    const ALL_NUMERIC_FIELDS = [...AGENT_SCHEMA, ...ENEMY_SCHEMA].flatMap(item =>
+        (item.fields || []).map(([id, label, prop, def = '0', fieldShow]) => ({
+            id,
+            label,
+            prop,
+            def,
+            show: fieldShow || item.show || null
+        }))
+    );
+    const NUMERIC_INPUT_IDS = ALL_NUMERIC_FIELDS.map(f => f.id);
     const SELECT_INPUT_IDS = ['scalingType', 'startLines', 'lockSlot4', 'lockSlot5', 'lockSlot6'];
     const ALL_FIELD_IDS = [...SELECT_INPUT_IDS, ...NUMERIC_INPUT_IDS];
     const VALID_FIELD_SET = new Set(ALL_FIELD_IDS);
@@ -1532,17 +1677,37 @@
                     item.notice ? el('div', { className: 'notice', text: item.notice }) : null
                 ];
             }
-            const makeField = ([id, label, , def = '0']) =>
-                el('div', { className: item.spaced ? 'input-group input-group-spaced' : 'input-group' },
+            if (item.notice && !item.fields) {
+                return [
+                    el('div', {
+                        id: item.id,
+                        className: 'notice',
+                        'data-show': item.show ? item.show.join(',') : null,
+                        text: item.notice
+                    })
+                ];
+            }
+
+            const makeField = ([id, label, , def = '0', fieldShow]) => {
+                const showList = fieldShow || (item.spaced ? item.show : null);
+                return el('div', {
+                    className: item.spaced ? 'input-group input-group-spaced' : 'input-group',
+                    'data-show': showList ? showList.join(',') : null
+                },
                     el('label', { for: id, text: label }),
                     el('input', { type: 'text', id, value: def })
                 );
+            };
 
             if (item.spaced) {
                 return item.fields.map(makeField);
             }
             return [
-                el('div', { id: item.id, className: item.cls || 'stat-row' },
+                el('div', {
+                    id: item.id,
+                    className: item.cls || 'stat-row',
+                    'data-show': item.show ? item.show.join(',') : null
+                },
                     ...item.fields.map(makeField)
                 )
             ];
@@ -1742,10 +1907,9 @@
     function updateUI() {
         const scaling = $('scalingType').value;
 
-        [...AGENT_SCHEMA, ...ENEMY_SCHEMA].forEach(row => {
-            if (row.id && row.show) {
-                $(row.id).classList.toggle('hidden', !row.show.includes(scaling));
-            }
+        document.querySelectorAll('[data-show]').forEach(node => {
+            const allowed = node.dataset.show.split(',');
+            node.classList.toggle('hidden', !allowed.includes(scaling));
         });
 
         updateLockOptions(scaling);
@@ -1772,6 +1936,11 @@
                 { label: 'Sheer Force', key: 'totalSF', fmt: formatInt },
                 { label: 'Sheer DMG%', key: 'sDmg', fmt: formatPct }
             );
+        } else if (scaling === 'Armorer') {
+            rows.push(
+                { label: 'Laceration DMG', key: 'lacerationDmg', fmt: formatPct },
+                { label: 'Sharp DMG%', key: 'sharpDmg', fmt: formatPct }
+            );
         }
 
         const renderTable = (targetId, source) => {
@@ -1790,10 +1959,18 @@
         renderTable('combatStatsBody', combatStats);
     }
 
+    function updateResultsHeaderMode(scaling) {
+        const isArmorer = scaling === 'Armorer';
+        $('resultsHeader').classList.toggle('is-armorer', isArmorer);
+        $('lacerationHitCard').classList.toggle('hidden', !isArmorer);
+    }
+
     function renderBlankResults() {
         const scaling = $('scalingType').value;
+        updateResultsHeaderMode(scaling);
         $('resNormalDmg').textContent = '0';
         $('resCritDmg').textContent = '0';
+        $('resLacDmg').textContent = '0';
         $('resAvgDmg').textContent = '0';
 
         renderStatsTables({}, {}, scaling);
@@ -1942,8 +2119,10 @@
     }
 
     function displayResults(res) {
+        updateResultsHeaderMode(res.scaling);
         $('resNormalDmg').textContent = formatInt(res.dmgNormal);
         $('resCritDmg').textContent = formatInt(res.dmgCrit);
+        $('resLacDmg').textContent = formatInt(res.dmgLac || 0);
         $('resAvgDmg').textContent = formatInt(res.dmgAvg);
 
         renderStatsTables(res.menuStats, res.combatStats, res.scaling);
@@ -2194,17 +2373,21 @@
 
     function collectInputs() {
         let valid = true;
+        const scaling = $('scalingType').value;
         const player = {
-            scaling: $('scalingType').value,
-            anomalyProficiency: 0,
-            defPct: 0,
-            flatDefense: 0
+            scaling,
+            anomalyProficiency: 0
         };
 
-        for (const [id, , prop] of ALL_NUMERIC_FIELDS) {
-            const parsed = parseInputField(id);
+        for (const field of ALL_NUMERIC_FIELDS) {
+            const isVisible = !field.show || field.show.includes(scaling);
+            if (!isVisible) {
+                player[field.prop] = Number(field.def) || 0;
+                continue;
+            }
+            const parsed = parseInputField(field.id);
             if (!parsed.valid) valid = false;
-            player[prop] = parsed.value;
+            player[field.prop] = parsed.value;
         }
 
         const startLines = parseInt($('startLines').value, 10);
