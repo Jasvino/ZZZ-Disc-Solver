@@ -717,7 +717,7 @@
                     <strong id="resNormalDmg">0</strong>
                 </div>
                 <div class="stat-card">
-                    <small id="critHitLabel">Crit Hit</small>
+                    <small>Crit Hit</small>
                     <strong id="resCritDmg">0</strong>
                 </div>
                 <div id="lacerationHitCard" class="stat-card hidden">
@@ -980,10 +980,8 @@
     }
 
     function resetMutableStats(dst, src) {
-        dst.combatFlatHp = src.combatFlatHp;
         dst.combatFlatAtk = src.combatFlatAtk;
         dst.combatFlatDef = src.combatFlatDef;
-        dst.flatDefense = src.flatDefense;
         dst.combatSheerForce = src.combatSheerForce;
         dst.critRate = src.critRate;
         dst.critDamage = src.critDamage;
