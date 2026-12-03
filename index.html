@@ -1187,6 +1187,7 @@
                         penRolls: pn,
                         dim1: bounds.isArmorer ? (CR_UNITS_PER_CR * c + CR_UNITS_PER_CD * k) : c,
                         dim2: bounds.isArmorer ? 0 : k,
+                        tieCost: ((c > 0 ? 1 : 0) + (k > 0 ? 1 : 0)) * 100 + (c + k) * 10 + k,
                         linearGain,
                         rollPairs
                     });
@@ -1254,6 +1255,8 @@
         dp[0] = 0.0;
 
         let nextDp = new Float64Array(totalStates);
+        let tie = new Int16Array(totalStates);
+        let nextTie = new Int16Array(totalStates);
         const choiceIdx = new Int16Array(n * totalStates);
         choiceIdx.fill(-1);
         const parentPos = new Int32Array(n * totalStates);
@@ -1272,6 +1275,7 @@
             const optD1 = new Int32Array(optLen);
             const optD2 = new Int32Array(optLen);
             const optPEN = new Int32Array(optLen);
+            const optTie = new Int16Array(optLen);
             const optGain = new Float64Array(optLen);
 
             let stepMaxD1 = 0;
@@ -1283,6 +1287,7 @@
                 optD1[idx] = o.dim1;
                 optD2[idx] = o.dim2;
                 optPEN[idx] = o.penRolls;
+                optTie[idx] = o.tieCost;
                 optGain[idx] = o.linearGain;
 
                 if (o.dim1 > stepMaxD1) stepMaxD1 = o.dim1;
@@ -1303,6 +1308,7 @@
                         const pos = d2Off + pn;
                         const baseVal = dp[pos];
                         if (baseVal === -Infinity) continue;
+                        const baseTie = tie[pos];
 
                         for (let idx = 0; idx < optLen; idx++) {
                             const od1 = optD1[idx];
@@ -1318,11 +1324,23 @@
                             if (npn > maxPEN) continue;
 
                             const candVal = baseVal + optGain[idx];
+                            const candTie = baseTie + optTie[idx];
                             const nextPos = nd1 * strideDim2 + nd2 * stridePEN + npn;
-                            if (candVal > nextDp[nextPos]) {
+                            const prevBest = nextDp[nextPos];
+
+                            if (prevBest === -Infinity) {
                                 nextDp[nextPos] = candVal;
+                                nextTie[nextPos] = candTie;
                                 choiceIdx[dBase + nextPos] = idx;
                                 parentPos[dBase + nextPos] = pos;
+                            } else {
+                                const tol = Math.abs(candVal) * 1e-12;
+                                if (candVal > prevBest + tol || (candVal >= prevBest - tol && candTie < nextTie[nextPos])) {
+                                    nextDp[nextPos] = candVal;
+                                    nextTie[nextPos] = candTie;
+                                    choiceIdx[dBase + nextPos] = idx;
+                                    parentPos[dBase + nextPos] = pos;
+                                }
                             }
                         }
                     }
@@ -1330,6 +1348,7 @@
             }
 
             [dp, nextDp] = [nextDp, dp];
+            [tie, nextTie] = [nextTie, tie];
 
             currMaxD1 = Math.min(maxDim1, currMaxD1 + stepMaxD1);
             currMaxD2 = Math.min(maxDim2, currMaxD2 + stepMaxD2);
@@ -1716,11 +1735,13 @@
     }
 
     function formatInt(n) {
-        return Math.round(n).toLocaleString();
+        const rounded = Math.round(n);
+        return (rounded === 0 ? 0 : rounded).toLocaleString();
     }
 
     function formatPct(n) {
-        return n.toFixed(1) + '%';
+        const fixed = n.toFixed(1);
+        return (fixed === '-0.0' ? '0.0' : fixed) + '%';
     }
 
     function getMainStatLabel(mainKey) {
@@ -1829,7 +1850,7 @@
         if (!valid || pos !== tokens.length || !Number.isFinite(result)) {
             return { valid: false, value: 0 };
         }
-        return { valid: true, value: result };
+        return { valid: true, value: result === 0 ? 0 : result };
     }
 
     function parseInputField(id) {
@@ -2415,34 +2436,40 @@
             saveToStorage();
             syncUrlHash();
         }
-        setLoading(true);
         cleanupWorker();
+        setLoading(true);
 
-        const sharedSource = $('shared-config').textContent;
-        const workerSource = $('worker-code').textContent;
-        const blob = new Blob([sharedSource, '\n', workerSource], { type: 'application/javascript' });
-        currentWorkerUrl = URL.createObjectURL(blob);
-        currentWorker = new Worker(currentWorkerUrl);
+        try {
+            const sharedSource = $('shared-config').textContent;
+            const workerSource = $('worker-code').textContent;
+            const blob = new Blob([sharedSource, '\n', workerSource], { type: 'application/javascript' });
+            currentWorkerUrl = URL.createObjectURL(blob);
+            currentWorker = new Worker(currentWorkerUrl);
 
-        currentWorker.onmessage = e => {
-            const data = e.data;
+            currentWorker.onmessage = e => {
+                const data = e.data;
+                cleanupWorker();
+                setLoading(false);
+                if (data) {
+                    hasCalculated = true;
+                    displayResults(data);
+                } else {
+                    setError('Optimization returned no result. Check your input values.');
+                }
+            };
+
+            currentWorker.onerror = err => {
+                cleanupWorker();
+                setLoading(false);
+                setError('Optimizer error: ' + (err && err.message ? err.message : 'Unexpected failure.'));
+            };
+
+            currentWorker.postMessage(input.payload);
+        } catch (err) {
             cleanupWorker();
             setLoading(false);
-            if (data) {
-                hasCalculated = true;
-                displayResults(data);
-            } else {
-                setError('Optimization returned no result. Check your input values.');
-            }
-        };
-
-        currentWorker.onerror = err => {
-            cleanupWorker();
-            setLoading(false);
-            setError('Optimizer error: ' + (err && err.message ? err.message : 'Unexpected failure.'));
-        };
-
-        currentWorker.postMessage(input.payload);
+            setError('Optimizer unavailable: ' + (err && err.message ? err.message : 'Failed to start Web Worker.'));
+        }
     }
 
     // --- INITIALIZATION & EVENT LISTENERS ---
