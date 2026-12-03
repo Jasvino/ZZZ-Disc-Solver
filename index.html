@@ -680,8 +680,6 @@
             <label for="scalingType">Damage Scaling Type</label>
             <select id="scalingType">
                 <option value="Attack">Attack</option>
-                <option value="HP">HP</option>
-                <option value="Defense">Defense</option>
                 <option value="Rupture">Rupture</option>
             </select>
         </div>
@@ -912,24 +910,6 @@
                     6: Object.freeze([MS.Attack])
                 })
             }),
-            HP: Object.freeze({
-                hasPen: true,
-                lockPrimary: Object.freeze([MS.HP]),
-                slotCandidates: Object.freeze({
-                    4: Object.freeze([MS.HP, MS.CritRate, MS.CritDamage]),
-                    5: Object.freeze([MS.HP, MS.PENRatio, MS.DamageBonus]),
-                    6: Object.freeze([MS.HP])
-                })
-            }),
-            Defense: Object.freeze({
-                hasPen: true,
-                lockPrimary: Object.freeze([MS.Defense]),
-                slotCandidates: Object.freeze({
-                    4: Object.freeze([MS.Defense, MS.CritRate, MS.CritDamage]),
-                    5: Object.freeze([MS.Defense, MS.PENRatio, MS.DamageBonus]),
-                    6: Object.freeze([MS.Defense])
-                })
-            }),
             Rupture: Object.freeze({
                 hasPen: false,
                 lockPrimary: Object.freeze([MS.HP, MS.Attack]),
@@ -995,14 +975,6 @@
                 if (subKey === SUB.Attack) return (SUB_STATS[SUB.Attack].step / 100) * p.baseAttack * atkBuffMult;
                 if (subKey === SUB.FlatAttack) return SUB_STATS[SUB.FlatAttack].step * atkBuffMult;
                 return 0;
-            case 'HP':
-                if (subKey === SUB.HP) return (SUB_STATS[SUB.HP].step / 100) * p.baseHp * hpBuffMult;
-                if (subKey === SUB.FlatHP) return SUB_STATS[SUB.FlatHP].step * hpBuffMult;
-                return 0;
-            case 'Defense':
-                if (subKey === SUB.Defense) return (SUB_STATS[SUB.Defense].step / 100) * p.baseDefense;
-                if (subKey === SUB.FlatDefense) return SUB_STATS[SUB.FlatDefense].step;
-                return 0;
             case 'Rupture':
                 if (subKey === SUB.HP) return 0.1 * (SUB_STATS[SUB.HP].step / 100) * p.baseHp * hpBuffMult;
                 if (subKey === SUB.FlatHP) return 0.1 * SUB_STATS[SUB.FlatHP].step * hpBuffMult;
@@ -1018,12 +990,6 @@
         switch (p.scaling) {
             case 'Attack':
                 p.combatFlatAtk += linearGain;
-                break;
-            case 'HP':
-                p.combatFlatHp += linearGain;
-                break;
-            case 'Defense':
-                p.flatDefense += linearGain;
                 break;
             case 'Rupture':
                 p.combatSheerForce += linearGain;
@@ -1075,10 +1041,7 @@
         } else {
             const eDef = computeEffectiveDef(p);
             const defMult = p.levelFactor / (eDef + p.levelFactor);
-            const baseVal = (p.scaling === 'Attack')
-                ? stats.finalAtk
-                : (p.scaling === 'Defense' ? stats.menuDef : stats.finalHp);
-            nonCritDmg = baseVal * skillMult * dmgBonusMult * resMult * defMult * dmgTakenMult * stunMult;
+            nonCritDmg = stats.finalAtk * skillMult * dmgBonusMult * resMult * defMult * dmgTakenMult * stunMult;
         }
 
         return Math.max(0, nonCritDmg);
@@ -1508,14 +1471,13 @@
         { spaced: true, fields: [['baseAttack', 'Base Attack (Char + Engine)', 'baseAttack']] },
         { heading: 'Additional Stats', notice: 'Menu/Sheet stats from Core, Disc 2pc, etc.' },
         { id: 'row-atk', show: ['Attack', 'Rupture'], fields: [['extAtkPct', 'Attack %', 'atkPct'], ['extFlatAtk', 'Flat Attack', 'flatAttack']] },
-        { id: 'row-hp', show: ['HP', 'Rupture'], fields: [['extHpPct', 'HP %', 'hpPct'], ['extFlatHp', 'Flat HP', 'flatHp']] },
-        { id: 'row-def', show: ['Defense'], fields: [['extDefPct', 'DEF %', 'defPct'], ['extFlatDef', 'Flat DEF', 'flatDefense']] },
+        { id: 'row-hp', show: ['Rupture'], fields: [['extHpPct', 'HP %', 'hpPct'], ['extFlatHp', 'Flat HP', 'flatHp']] },
         { id: 'row-crit', fields: [['baseCritRate', 'Crit Rate %', 'critRate', '5'], ['baseCritDmg', 'Crit DMG %', 'critDamage', '50']] },
         { fields: [['extDmgBonus', 'DMG Bonus %', 'damageBonus'], ['skillMultiplier', 'Skill Multiplier (%)', 'skillMultiplier', '100']] },
-        { id: 'row-pen', show: ['Attack', 'HP', 'Defense'], fields: [['basePenRatio', 'PEN Ratio %', 'penRatio'], ['basePen', 'Flat PEN', 'pen']] },
+        { id: 'row-pen', show: ['Attack'], fields: [['basePenRatio', 'PEN Ratio %', 'penRatio'], ['basePen', 'Flat PEN', 'pen']] },
         { heading: 'In-Combat Buffs', notice: 'Multiplies Menu Stats. Flat adds to end.' },
         { id: 'row-combat-atk', show: ['Attack', 'Rupture'], fields: [['combatAtkPct', 'Combat Atk Buff %', 'combatAtkPct'], ['combatFlatAtk', 'Combat Flat Atk', 'combatFlatAtk']] },
-        { id: 'row-combat-hp', show: ['HP', 'Rupture'], fields: [['combatHpPct', 'Combat HP Buff %', 'combatHpPct'], ['combatFlatHp', 'Combat Flat HP', 'combatFlatHp']] },
+        { id: 'row-combat-hp', show: ['Rupture'], fields: [['combatHpPct', 'Combat HP Buff %', 'combatHpPct'], ['combatFlatHp', 'Combat Flat HP', 'combatFlatHp']] },
         { id: 'row-combat-crit', fields: [['combatCritRate', 'Crit Rate %', 'combatCritRate'], ['combatCritDmg', 'Crit DMG %', 'combatCritDmg']] },
         { id: 'row-combat-sheer', show: ['Rupture'], fields: [['combatSheerForce', 'Sheer Force (Flat)', 'combatSheerForce'], ['combatSheerDmg', 'Sheer DMG %', 'combatSheerDmg']] }
     ];
@@ -2234,7 +2196,9 @@
         let valid = true;
         const player = {
             scaling: $('scalingType').value,
-            anomalyProficiency: 0
+            anomalyProficiency: 0,
+            defPct: 0,
+            flatDefense: 0
         };
 
         for (const [id, , prop] of ALL_NUMERIC_FIELDS) {
