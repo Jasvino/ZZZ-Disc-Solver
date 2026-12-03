@@ -393,7 +393,7 @@
         .bar-fill { height: 100%; background: var(--accent); }
         .bar-val { width: 34px; text-align: right; color: var(--text-muted); flex-shrink: 0; }
 
-        /* Collapsible Advanced Section & Per-Disc Breakdown */
+        /* Collapsible Advanced Section, Per-Disc Breakdown & Main Stat Comparison */
         .advanced-section {
             margin-top: 20px;
             border: 1px solid var(--border);
@@ -438,8 +438,8 @@
             display: none;
         }
         .advanced-content { padding: 12px; }
-        .advanced-content > .per-disc-section,
-        .advanced-content > .per-disc-section > h3 {
+        .advanced-content > :first-child,
+        .advanced-content > div > h3 {
             margin-top: 0;
         }
 
@@ -529,6 +529,58 @@
         .disc-sub-val { color: #ffd0a6; }
         .disc-sub-row.filler .disc-sub-val { color: #666; }
 
+        .main-comparison-section { margin-top: 20px; }
+        .comparison-table-wrap {
+            margin-top: 12px;
+            overflow-x: auto;
+            background: var(--surface-bg);
+            border: 1px solid #38383d;
+            border-radius: 6px;
+        }
+        .comparison-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.85em;
+        }
+        .comparison-table th,
+        .comparison-table td {
+            padding: 9px 12px;
+            text-align: left;
+            border-bottom: 1px solid var(--surface-elevated);
+            white-space: nowrap;
+        }
+        .comparison-table thead th {
+            background: rgba(255, 255, 255, 0.03);
+            color: #fff;
+            font-size: 0.82em;
+            font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .comparison-table tbody tr:last-child td {
+            border-bottom: none;
+        }
+        .comparison-table .num-col {
+            text-align: right;
+        }
+        .comparison-table td.num-col {
+            font-family: var(--font-mono);
+            font-variant-numeric: tabular-nums;
+        }
+        .comparison-table tbody tr.is-best {
+            background: rgba(255, 215, 0, 0.06);
+        }
+        .comparison-table tbody tr.is-best td {
+            color: #fff;
+            font-weight: 600;
+        }
+        .comparison-table tbody tr:not(.is-best) td {
+            color: #ddd;
+        }
+        .comparison-table tbody tr:not(.is-best) .comp-diff {
+            color: var(--text-muted);
+        }
+
         .notice {
             font-size: 0.8em;
             color: #888;
@@ -547,6 +599,12 @@
         @container results (max-width: 340px) {
             .bar-row { font-size: 0.85em; }
             .bar-label { width: 100px; }
+        }
+
+        @container results (max-width: 520px) {
+            .comparison-table { font-size: 0.8em; }
+            .comparison-table th,
+            .comparison-table td { padding: 7px 8px; }
         }
 
         @container results (min-width: 440px) {
@@ -718,6 +776,12 @@
                         <div class="per-disc-section">
                             <h3>Individual Disc Breakdown</h3>
                             <div id="perDiscGrid" class="per-disc-grid"></div>
+                        </div>
+
+                        <!-- Main Stat Comparison -->
+                        <div class="main-comparison-section">
+                            <h3>Main Stat Comparison</h3>
+                            <div id="mainComparison"></div>
                         </div>
                     </div>
                 </details>
@@ -1325,6 +1389,7 @@
 
         let bestResult = null;
         let highestDamage = -Infinity;
+        const comparisons = [];
 
         for (let i4 = 0; i4 < disc4List.length; i4++) {
             for (let i5 = 0; i5 < disc5List.length; i5++) {
@@ -1338,6 +1403,12 @@
                         disc6List[i6]
                     ];
                     const res = solveDP(basePlayer, mains, upgradeBudget);
+                    comparisons.push({
+                        main4: mains[3],
+                        main5: mains[4],
+                        main6: mains[5],
+                        dmgAvg: res.dmg
+                    });
                     if (res.dmg > highestDamage) {
                         highestDamage = res.dmg;
                         bestResult = res;
@@ -1345,6 +1416,11 @@
                 }
             }
         }
+
+        if (!bestResult) return null;
+
+        comparisons.sort((a, b) => b.dmgAvg - a.dmgAvg);
+        bestResult.topCombinations = comparisons.slice(0, 3);
         return bestResult;
     }
 
@@ -1363,6 +1439,7 @@
                 useful: result.usefulSubs[sub]
             })),
             discDetails: result.discDetails,
+            topCombinations: result.topCombinations,
             dmgNormal: result.breakdown.normal,
             dmgCrit: result.breakdown.crit,
             dmgAvg: result.breakdown.avg,
@@ -1519,6 +1596,11 @@
         return n.toFixed(1) + '%';
     }
 
+    function getMainStatLabel(mainKey) {
+        const meta = MAIN_STATS[mainKey];
+        return meta ? meta.label : mainKey;
+    }
+
     function formatMainStatValue(mainKey) {
         const meta = MAIN_STATS[mainKey];
         if (!meta) return '';
@@ -1644,7 +1726,7 @@
 
     // --- MAIN STAT LOCK OPTIONS ---
     function toLockOption(key) {
-        return { val: key, label: MAIN_STATS[key].label };
+        return { val: key, label: getMainStatLabel(key) };
     }
 
     function getLockOptions(scaling) {
@@ -1797,7 +1879,6 @@
         }
 
         const cards = discDetails.map(disc => {
-            const mainMeta = MAIN_STATS[disc.mainStat];
             const sortedSubs = [...disc.substats].sort((a, b) => {
                 if (a.isFiller !== b.isFiller) return a.isFiller ? 1 : -1;
                 return b.rolls - a.rolls;
@@ -1830,7 +1911,7 @@
                     el('span', { className: 'disc-card-level', text: 'Lv.15' })
                 ),
                 el('div', { className: 'disc-card-main-row' },
-                    el('span', { className: 'disc-main-name', text: mainMeta ? mainMeta.label : disc.mainStat }),
+                    el('span', { className: 'disc-main-name', text: getMainStatLabel(disc.mainStat) }),
                     el('span', { className: 'disc-card-main', text: formatMainStatValue(disc.mainStat) })
                 ),
                 el('div', { className: 'disc-sub-list' }, ...subRows)
@@ -1838,6 +1919,58 @@
         });
 
         grid.replaceChildren(...cards);
+    }
+
+    function renderMainComparison(topCombinations) {
+        const container = $('mainComparison');
+        if (!Array.isArray(topCombinations) || topCombinations.length === 0) {
+            container.replaceChildren();
+            return;
+        }
+
+        const bestDmg = topCombinations[0].dmgAvg;
+        const headers = [
+            { label: 'Slot IV' },
+            { label: 'Slot V' },
+            { label: 'Slot VI' },
+            { label: 'Avg Dmg', cls: 'num-col' },
+            { label: '%Diff', cls: 'num-col' }
+        ];
+
+        const table = el('table', { className: 'comparison-table' },
+            el('thead', null,
+                el('tr', null,
+                    ...headers.map(h => el('th', { scope: 'col', className: h.cls, text: h.label }))
+                )
+            ),
+            el('tbody', null,
+                ...topCombinations.map((entry, idx) => {
+                    const isBest = idx === 0;
+                    const pctText = (bestDmg > 0)
+                        ? formatPct((entry.dmgAvg / bestDmg) * 100)
+                        : '\u2014';
+
+                    return el('tr', { className: isBest ? 'is-best' : null },
+                        el('td', { text: getMainStatLabel(entry.main4) }),
+                        el('td', { text: getMainStatLabel(entry.main5) }),
+                        el('td', { text: getMainStatLabel(entry.main6) }),
+                        el('td', { className: 'num-col comp-dmg', text: formatInt(entry.dmgAvg) }),
+                        el('td', { className: 'num-col comp-diff', text: pctText })
+                    );
+                })
+            )
+        );
+
+        const nodes = [el('div', { className: 'comparison-table-wrap' }, table)];
+        if (topCombinations.length < 3) {
+            const count = topCombinations.length;
+            nodes.push(el('div', {
+                className: 'notice',
+                text: `Showing ${count} combination${count === 1 ? '' : 's'} matching current Main Stat Locks.`
+            }));
+        }
+
+        container.replaceChildren(...nodes);
     }
 
     function getDiscRingLabel(mainKey) {
@@ -1862,6 +1995,7 @@
 
         renderSubstatPriority(res.subs);
         renderDiscBreakdown(res.discDetails);
+        renderMainComparison(res.topCombinations);
     }
 
     // --- PERSISTENCE & URL SHARING ---
