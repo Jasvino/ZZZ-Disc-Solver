@@ -815,8 +815,8 @@
         <div class="card">
             <h2>Optimizer Settings</h2>
             <div class="input-group">
-                <label for="startLines">Substat Budget</label>
-                <select id="startLines">
+                <label for="budget">Substat Budget</label>
+                <select id="budget">
                     <option value="tc">TC Standard (20 Fixed + 28 Fluid)</option>
                     <option value="4" selected>Standard (Start 3 Subs - 48 Rolls)</option>
                     <option value="5">Endgame (Start 4 Subs - 54 Rolls)</option>
@@ -1948,7 +1948,7 @@
     }
 
     self.onmessage = function(e) {
-        const { player, startLines, mainLocks } = e.data;
+        const { player, budget, mainLocks } = e.data;
 
         const rawLvl = Number(player.characterLevel);
         player.levelFactor = (() => {
@@ -1956,7 +1956,7 @@
             return Math.round((0.155 * lvl * lvl) + (3.15 * lvl) + 46.7);
         })();
 
-        const result = findOptimalBuild(player, startLines, mainLocks);
+        const result = findOptimalBuild(player, budget, mainLocks);
         self.postMessage(result ? formatWorkerResult(result) : null);
     };
 </script>
@@ -2025,7 +2025,7 @@
         }))
     );
     const NUMERIC_INPUT_IDS = ALL_NUMERIC_FIELDS.map(f => f.id);
-    const SELECT_INPUT_IDS = ['scalingType', 'startLines', 'lockSlot4', 'lockSlot5', 'lockSlot6'];
+    const SELECT_INPUT_IDS = ['scalingType', 'budget', 'lockSlot4', 'lockSlot5', 'lockSlot6'];
     const ALL_FIELD_IDS = [...SELECT_INPUT_IDS, ...NUMERIC_INPUT_IDS];
     const VALID_FIELD_SET = new Set(ALL_FIELD_IDS);
 
@@ -2664,12 +2664,12 @@
         try {
             const raw = localStorage.getItem(STORAGE_KEY);
             if (!raw) {
-                updateUI();
+                applyDefaultsToFields();
                 return;
             }
             applyStateObject(JSON.parse(raw));
         } catch {
-            updateUI();
+            applyDefaultsToFields();
         }
     }
 
@@ -2782,17 +2782,17 @@
             player[field.prop] = parsed.value;
         }
 
-        const startLinesRaw = $('startLines').value;
-        const startLines = startLinesRaw === 'tc'
+        const budgetRaw = $('budget').value;
+        const budget = budgetRaw === 'tc'
             ? 'tc'
-            : (parseInt(startLinesRaw, 10) || 4);
+            : (parseInt(budgetRaw, 10) || 4);
         const mainLocks = {
             slot4: $('lockSlot4').value || 'Auto',
             slot5: $('lockSlot5').value || 'Auto',
             slot6: $('lockSlot6').value || 'Auto'
         };
 
-        return { valid, payload: { player, startLines, mainLocks } };
+        return { valid, payload: { player, budget, mainLocks } };
     }
 
     function optimize(options = {}) {
@@ -2854,7 +2854,7 @@
             syncUrlHash();
         });
 
-        ['startLines', 'lockSlot4', 'lockSlot5', 'lockSlot6'].forEach(id => {
+        ['budget', 'lockSlot4', 'lockSlot5', 'lockSlot6'].forEach(id => {
             $(id).addEventListener('change', () => {
                 saveToStorage();
                 syncUrlHash();
@@ -2901,6 +2901,8 @@
                 optimize({ persist: false });
             } else {
                 hasCalculated = false;
+                cleanupWorker();
+                setLoading(false);
                 setError('');
                 loadFromStorage();
             }
