@@ -528,7 +528,6 @@
             font-style: normal;
             flex-shrink: 0;
         }
-        .disc-sub-row.filler .disc-sub-plus { color: #888; }
         .disc-sub-val { color: #ffd0a6; }
         .disc-sub-row.filler .disc-sub-val { color: #666; }
 
@@ -818,6 +817,7 @@
             <div class="input-group">
                 <label for="startLines">Substat Budget</label>
                 <select id="startLines">
+                    <option value="tc">TC Standard (20 Fixed + 28 Fluid)</option>
                     <option value="4" selected>Standard (Start 3 Subs - 48 Rolls)</option>
                     <option value="5">Endgame (Start 4 Subs - 54 Rolls)</option>
                 </select>
@@ -960,7 +960,21 @@
             SUB.AnomalyProficiency
         ]);
 
-        return Object.freeze({ MS, SUB, MAIN_STATS, SUB_STATS, SCALING_CONFIG, LINEAR_CANDIDATES });
+        const TC_STANDARD = Object.freeze({
+            fixedRollsPerSub: 2,
+            fluidBudget: 28,
+            maxFluidBase: 12
+        });
+
+        return Object.freeze({
+            MS,
+            SUB,
+            MAIN_STATS,
+            SUB_STATS,
+            SCALING_CONFIG,
+            LINEAR_CANDIDATES,
+            TC_STANDARD
+        });
     })();
 </script>
 
@@ -968,7 +982,7 @@
 <script id="worker-code" type="javascript/worker">
     'use strict';
 
-    const { MS, SUB, MAIN_STATS, SUB_STATS, SCALING_CONFIG, LINEAR_CANDIDATES } = ZZZ_CONFIG;
+    const { MS, SUB, MAIN_STATS, SUB_STATS, SCALING_CONFIG, LINEAR_CANDIDATES, TC_STANDARD } = ZZZ_CONFIG;
 
     // For Armorer: 1 CR roll = 2.4% (10 * 0.24%), 1 CD roll = 4.8% * 0.35 = 1.68% (7 * 0.24%).
     const CR_UNIT_STEP = 0.24;
@@ -1131,6 +1145,16 @@
         if (sub === SUB.CritDamage) return bounds.isArmorer ? (bounds.maxCD > 0) : true;
         if (sub === SUB.PEN) return bounds.hasPen && bounds.maxPEN > 0;
         return getLinearWeight(sub, afterMains) > 0;
+    }
+
+    function computeUsefulSubs(afterMains, bounds, dmgAvg) {
+        const usefulSubs = {};
+        const allSubs = Object.values(SUB);
+        for (let i = 0; i < allSubs.length; i++) {
+            const sub = allSubs[i];
+            usefulSubs[sub] = isSubUseful(sub, afterMains, bounds, dmgAvg);
+        }
+        return usefulSubs;
     }
 
     // ==================== Exact Dynamic Programming Core ====================
@@ -1432,12 +1456,7 @@
         }
 
         const dmgBreakdown = computeDamageBreakdown(finalPlayer);
-        const usefulSubs = {};
-        const allSubs = Object.values(SUB);
-        for (let i = 0; i < allSubs.length; i++) {
-            const sub = allSubs[i];
-            usefulSubs[sub] = isSubUseful(sub, afterMains, bounds, dmgBreakdown.avg);
-        }
+        const usefulSubs = computeUsefulSubs(afterMains, bounds, dmgBreakdown.avg);
 
         for (let d = 0; d < n; d++) {
             const subs = discDetails[d].substats;
@@ -1470,6 +1489,357 @@
         return reconstructBuild(basePlayer, afterMains, mains, bounds, dpState, bestPos);
     }
 
+    // ==================== TC Standard Solver & Disc Packer ====================
+
+    function runMaxFlow(nodeCount, src, snk, baseAdj) {
+        const cap = baseAdj.map(row => row.slice());
+        const parent = new Int16Array(nodeCount);
+        const queue = new Int16Array(nodeCount);
+        let totalFlow = 0;
+
+        while (true) {
+            parent.fill(-1);
+            parent[src] = src;
+            let head = 0;
+            let tail = 0;
+            queue[tail++] = src;
+
+            while (head < tail && parent[snk] === -1) {
+                const u = queue[head++];
+                const row = cap[u];
+                for (let v = 0; v < nodeCount; v++) {
+                    if (parent[v] === -1 && row[v] > 0) {
+                        parent[v] = u;
+                        queue[tail++] = v;
+                    }
+                }
+            }
+
+            if (parent[snk] === -1) break;
+
+            let aug = 999;
+            for (let v = snk; v !== src; v = parent[v]) {
+                const u = parent[v];
+                if (cap[u][v] < aug) aug = cap[u][v];
+            }
+            for (let v = snk; v !== src; v = parent[v]) {
+                const u = parent[v];
+                cap[u][v] -= aug;
+                cap[v][u] += aug;
+            }
+            totalFlow += aug;
+        }
+
+        return { totalFlow, cap };
+    }
+
+    function packRollsIntoDiscs(mains, totalRolls, usefulSubs) {
+        const allSubs = Object.values(SUB);
+        const discCount = mains.length;
+        const subCount = allSubs.length;
+        const SRC = discCount + subCount;
+        const SNK = SRC + 1;
+        const nodeCount = SNK + 1;
+
+        const allowed = allSubs.map(sub => {
+            const list = [];
+            for (let d = 0; d < discCount; d++) {
+                if (mains[d] !== sub) list.push(d);
+            }
+            return list;
+        });
+
+        const k = allSubs.map(sub => Math.max(1, Math.ceil(totalRolls[sub] / 5)));
+        let curLines = 0;
+        for (let i = 0; i < subCount; i++) curLines += k[i];
+
+        const bigGroup = [];
+        const smallGroup = [];
+        for (let i = 0; i < subCount; i++) {
+            if (totalRolls[allSubs[i]] > TC_STANDARD.fixedRollsPerSub) {
+                bigGroup.push(i);
+            } else {
+                smallGroup.push(i);
+            }
+        }
+        bigGroup.sort((a, b) =>
+            (totalRolls[allSubs[b]] - totalRolls[allSubs[a]]) ||
+            (allowed[a].length - allowed[b].length) ||
+            (a - b)
+        );
+        smallGroup.sort((a, b) => (allowed[a].length - allowed[b].length) || (a - b));
+
+        for (const group of [bigGroup, smallGroup]) {
+            while (curLines < 24) {
+                let progressed = false;
+                for (let g = 0; g < group.length && curLines < 24; g++) {
+                    const i = group[g];
+                    const maxK = Math.min(totalRolls[allSubs[i]], allowed[i].length);
+                    if (k[i] < maxK) {
+                        k[i]++;
+                        curLines++;
+                        progressed = true;
+                    }
+                }
+                if (!progressed) break;
+            }
+        }
+
+        const adj2 = Array.from({ length: nodeCount }, () => new Array(nodeCount).fill(0));
+        for (let i = 0; i < subCount; i++) {
+            adj2[SRC][discCount + i] = k[i];
+            for (let a = 0; a < allowed[i].length; a++) {
+                adj2[discCount + i][allowed[i][a]] = 1;
+            }
+        }
+        for (let d = 0; d < discCount; d++) {
+            adj2[d][SNK] = 4;
+        }
+
+        const flow2 = runMaxFlow(nodeCount, SRC, SNK, adj2);
+        if (flow2.totalFlow !== 24) return [];
+
+        const baseDiscSubs = Array.from({ length: discCount }, (_, d) => {
+            const list = [];
+            for (let i = 0; i < subCount; i++) {
+                if (mains[d] !== allSubs[i] && flow2.cap[discCount + i][d] === 0) {
+                    list.push(i);
+                }
+            }
+            return list;
+        });
+
+        function solveFlow3(ds, maxEdge) {
+            const adj3 = Array.from({ length: nodeCount }, () => new Array(nodeCount).fill(0));
+            for (let d = 0; d < discCount; d++) {
+                adj3[SRC][d] = 4;
+                for (let p = 0; p < ds[d].length; p++) {
+                    adj3[d][discCount + ds[d][p]] = maxEdge;
+                }
+            }
+            for (let i = 0; i < subCount; i++) {
+                adj3[discCount + i][SNK] = totalRolls[allSubs[i]] - k[i];
+            }
+            return runMaxFlow(nodeCount, SRC, SNK, adj3);
+        }
+
+        for (const maxEdge of [2, 3, 4]) {
+            const ds = baseDiscSubs.map(row => row.slice());
+            let flow3 = solveFlow3(ds, maxEdge);
+
+            for (let step = 0; step < 25 && flow3.totalFlow < 24; step++) {
+                let improved = false;
+                for (let d1 = 0; d1 < discCount && !improved; d1++) {
+                    for (let p1 = 0; p1 < ds[d1].length && !improved; p1++) {
+                        const s1 = ds[d1][p1];
+                        const sub1 = allSubs[s1];
+                        for (let d2 = d1 + 1; d2 < discCount && !improved; d2++) {
+                            if (mains[d2] === sub1 || ds[d2].includes(s1)) continue;
+                            for (let p2 = 0; p2 < ds[d2].length && !improved; p2++) {
+                                const s2 = ds[d2][p2];
+                                const sub2 = allSubs[s2];
+                                if (mains[d1] === sub2 || ds[d1].includes(s2)) continue;
+
+                                ds[d1][p1] = s2;
+                                ds[d2][p2] = s1;
+                                const nextFlow = solveFlow3(ds, maxEdge);
+                                if (nextFlow.totalFlow > flow3.totalFlow) {
+                                    flow3 = nextFlow;
+                                    improved = true;
+                                } else {
+                                    ds[d1][p1] = s1;
+                                    ds[d2][p2] = s2;
+                                }
+                            }
+                        }
+                    }
+                }
+                if (!improved) break;
+            }
+
+            if (flow3.totalFlow === 24) {
+                return ds.map((subIndices, d) => ({
+                    slot: d + 1,
+                    mainStat: mains[d],
+                    substats: subIndices.map(subIdx => {
+                        const sub = allSubs[subIdx];
+                        const usedUpgrades = maxEdge - flow3.cap[d][discCount + subIdx];
+                        return {
+                            sub,
+                            rolls: 1 + usedUpgrades,
+                            isFiller: !usefulSubs[sub]
+                        };
+                    })
+                }));
+            }
+        }
+
+        return [];
+    }
+
+    function countMainMatches(mains, sub) {
+        let count = 0;
+        for (let d = 0; d < mains.length; d++) {
+            if (mains[d] === sub) count++;
+        }
+        return count;
+    }
+
+    function computeTcBounds(baselinePlayer, fluidCaps, fluidBudget) {
+        const scalingMeta = SCALING_CONFIG[baselinePlayer.scaling] || SCALING_CONFIG.Attack;
+        const hasPen = scalingMeta.hasPen;
+        const isArmorer = baselinePlayer.scaling === 'Armorer';
+        const effectiveCR = getEffectiveMenuCritRate(baselinePlayer) + baselinePlayer.combatCritRate;
+
+        const maxPEN = hasPen
+            ? Math.min(
+                fluidCaps[SUB.PEN],
+                fluidBudget,
+                Math.max(0, Math.ceil((computeEffectiveDef(baselinePlayer) / SUB_STATS[SUB.PEN].step) - 1e-12))
+            )
+            : 0;
+
+        let maxCR, maxCD;
+        if (isArmorer) {
+            const lacBonus = Math.max(0, (baselinePlayer.lacerationDmg + baselinePlayer.combatLacerationDmg) / 100);
+            const crGap = (effectiveCR >= scalingMeta.critRateCap || lacBonus <= 0)
+                ? 0
+                : (scalingMeta.critRateCap - effectiveCR);
+            const cdToCr = SUB_STATS[SUB.CritDamage].step * scalingMeta.critDmgToCritRate;
+            maxCR = crGap > 0
+                ? Math.min(fluidCaps[SUB.CritRate], fluidBudget, Math.ceil((crGap / SUB_STATS[SUB.CritRate].step) - 1e-12))
+                : 0;
+            maxCD = crGap > 0
+                ? Math.min(fluidCaps[SUB.CritDamage], fluidBudget, Math.ceil((crGap / cdToCr) - 1e-12))
+                : 0;
+        } else {
+            maxCR = (effectiveCR >= scalingMeta.critRateCap)
+                ? 0
+                : Math.min(
+                    fluidCaps[SUB.CritRate],
+                    fluidBudget,
+                    Math.max(0, Math.ceil(((scalingMeta.critRateCap - effectiveCR) / SUB_STATS[SUB.CritRate].step) - 1e-12))
+                );
+            maxCD = Math.min(fluidCaps[SUB.CritDamage], fluidBudget);
+        }
+
+        return { isArmorer, hasPen, maxCR, maxCD, maxPEN };
+    }
+
+    function solveTCStandard(basePlayer, mains) {
+        const allSubs = Object.values(SUB);
+        const afterMains = { ...basePlayer };
+        for (let i = 0; i < mains.length; i++) {
+            applyMainStat(afterMains, mains[i]);
+        }
+
+        const baselinePlayer = { ...afterMains };
+        const fluidCaps = {};
+        for (let i = 0; i < allSubs.length; i++) {
+            const sub = allSubs[i];
+            applySubStatRolls(baselinePlayer, sub, TC_STANDARD.fixedRollsPerSub);
+            fluidCaps[sub] = Math.max(0, TC_STANDARD.maxFluidBase - 2 * countMainMatches(mains, sub));
+        }
+
+        const fluidBudget = TC_STANDARD.fluidBudget;
+        const bounds = computeTcBounds(baselinePlayer, fluidCaps, fluidBudget);
+
+        const linearSorted = getEligibleLinearSubstats(null, baselinePlayer);
+        const linearGainByRem = new Float64Array(fluidBudget + 1);
+        let linIdx = 0;
+        let linCapRem = fluidCaps[linearSorted[0].sub];
+        for (let rem = 1; rem <= fluidBudget; rem++) {
+            while (linIdx < linearSorted.length && linCapRem === 0) {
+                linIdx++;
+                if (linIdx < linearSorted.length) {
+                    linCapRem = fluidCaps[linearSorted[linIdx].sub];
+                }
+            }
+            if (linIdx < linearSorted.length) {
+                linearGainByRem[rem] = linearGainByRem[rem - 1] + linearSorted[linIdx].weight;
+                linCapRem--;
+            } else {
+                linearGainByRem[rem] = linearGainByRem[rem - 1];
+            }
+        }
+
+        const crStep = SUB_STATS[SUB.CritRate].step;
+        const cdStep = SUB_STATS[SUB.CritDamage].step;
+        const penStep = SUB_STATS[SUB.PEN].step;
+
+        let bestDamage = -Infinity;
+        let bestTieCost = Infinity;
+        let bestC = 0;
+        let bestK = 0;
+        let bestPN = 0;
+
+        const evalPlayer = { ...baselinePlayer };
+        for (let k = 0; k <= bounds.maxCD; k++) {
+            for (let c = 0; c <= bounds.maxCR; c++) {
+                if (c + k > fluidBudget) break;
+                for (let pn = 0; pn <= bounds.maxPEN; pn++) {
+                    const used = c + k + pn;
+                    if (used > fluidBudget) break;
+
+                    resetMutableStats(evalPlayer, baselinePlayer);
+                    evalPlayer.critRate += crStep * c;
+                    evalPlayer.critDamage += cdStep * k;
+                    evalPlayer.pen += penStep * pn;
+                    applyLinearGain(evalPlayer, linearGainByRem[fluidBudget - used]);
+
+                    const dmg = computeDamageBreakdown(evalPlayer).avg;
+                    const tieCost = used * 100 + k;
+                    const tol = Math.abs(dmg) * 1e-12;
+
+                    if (
+                        bestDamage === -Infinity ||
+                        dmg > bestDamage + tol ||
+                        (dmg >= bestDamage - tol && tieCost < bestTieCost)
+                    ) {
+                        bestDamage = dmg;
+                        bestTieCost = tieCost;
+                        bestC = c;
+                        bestK = k;
+                        bestPN = pn;
+                    }
+                }
+            }
+        }
+
+        const totalRolls = Object.fromEntries(allSubs.map(sub => [sub, TC_STANDARD.fixedRollsPerSub]));
+        totalRolls[SUB.CritRate] += bestC;
+        totalRolls[SUB.CritDamage] += bestK;
+        totalRolls[SUB.PEN] += bestPN;
+
+        let rem = fluidBudget - (bestC + bestK + bestPN);
+        for (let i = 0; i < linearSorted.length && rem > 0; i++) {
+            const sub = linearSorted[i].sub;
+            const take = Math.min(rem, fluidCaps[sub]);
+            totalRolls[sub] += take;
+            rem -= take;
+        }
+
+        const finalPlayer = { ...afterMains };
+        for (let i = 0; i < allSubs.length; i++) {
+            const sub = allSubs[i];
+            applySubStatRolls(finalPlayer, sub, totalRolls[sub]);
+        }
+
+        const dmgBreakdown = computeDamageBreakdown(finalPlayer);
+        const usefulnessBounds = computeTcBounds(afterMains, fluidCaps, fluidBudget);
+        const usefulSubs = computeUsefulSubs(afterMains, usefulnessBounds, dmgBreakdown.avg);
+
+        return {
+            dmg: dmgBreakdown.avg,
+            breakdown: dmgBreakdown,
+            mains,
+            player: finalPlayer,
+            totalRolls,
+            usefulSubs,
+            discDetails: packRollsIntoDiscs(mains, totalRolls, usefulSubs)
+        };
+    }
+
     function getMainCandidates(scaling, slot, lockValue) {
         if (lockValue && lockValue !== 'Auto') {
             return [lockValue];
@@ -1478,11 +1848,12 @@
         return cfg ? cfg.slotCandidates[slot] : [];
     }
 
-    function findOptimalBuild(basePlayer, upgradeBudget, mainLocks) {
+    function findOptimalBuild(basePlayer, budgetMode, mainLocks) {
         const locks = mainLocks || {};
         const disc4List = getMainCandidates(basePlayer.scaling, 4, locks.slot4);
         const disc5List = getMainCandidates(basePlayer.scaling, 5, locks.slot5);
         const disc6List = getMainCandidates(basePlayer.scaling, 6, locks.slot6);
+        const isTcStandard = budgetMode === 'tc';
 
         let bestResult = null;
         let highestDamage = -Infinity;
@@ -1499,7 +1870,9 @@
                         disc5List[i5],
                         disc6List[i6]
                     ];
-                    const res = solveDP(basePlayer, mains, upgradeBudget);
+                    const res = isTcStandard
+                        ? solveTCStandard(basePlayer, mains)
+                        : solveDP(basePlayer, mains, budgetMode);
                     comparisons.push({
                         main4: mains[3],
                         main5: mains[4],
@@ -2409,7 +2782,10 @@
             player[field.prop] = parsed.value;
         }
 
-        const startLines = parseInt($('startLines').value, 10);
+        const startLinesRaw = $('startLines').value;
+        const startLines = startLinesRaw === 'tc'
+            ? 'tc'
+            : (parseInt(startLinesRaw, 10) || 4);
         const mainLocks = {
             slot4: $('lockSlot4').value || 'Auto',
             slot5: $('lockSlot5').value || 'Auto',
