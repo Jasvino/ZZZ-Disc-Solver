@@ -1890,7 +1890,7 @@
         if (!bestResult) return null;
 
         comparisons.sort((a, b) => b.dmgAvg - a.dmgAvg);
-        bestResult.topCombinations = comparisons.slice(0, 3);
+        bestResult.topCombinations = comparisons.slice(0, 5);
         return bestResult;
     }
 
