@@ -818,6 +818,7 @@
                 <label for="budget">Substat Budget</label>
                 <select id="budget">
                     <option value="tc">TC Standard (20 Fixed + 28 Fluid)</option>
+                    <option value="3">Budget (Start 3 Subs - 36 Rolls)</option>
                     <option value="4" selected>Standard (Start 3 Subs - 48 Rolls)</option>
                     <option value="5">Endgame (Start 4 Subs - 54 Rolls)</option>
                 </select>
@@ -1159,8 +1160,9 @@
 
     // ==================== Exact Dynamic Programming Core ====================
 
-    function buildOptionsForDisc(mainStat, afterMains, upgradeBudget, bounds) {
+    function buildOptionsForDisc(mainStat, afterMains, upgradeBudget, bounds, fillerRolls = 0) {
         const options = [];
+        const usefulSlots = fillerRolls > 0 ? 3 : 4;
         const maxPerDisc = 1 + upgradeBudget;
         const penLimit = bounds.hasPen ? Math.min(maxPerDisc, bounds.maxPEN) : 0;
 
@@ -1184,11 +1186,14 @@
             for (let c = 0; c <= crLimit; c++) {
                 for (let pn = 0; pn <= penLimit; pn++) {
                     const usedSlots = (c > 0 ? 1 : 0) + (k > 0 ? 1 : 0) + (pn > 0 ? 1 : 0);
+                    if (usedSlots > usefulSlots) continue;
+
                     const usedUpgs = (c > 1 ? c - 1 : 0) + (k > 1 ? k - 1 : 0) + (pn > 1 ? pn - 1 : 0);
                     if (usedUpgs > upgradeBudget) continue;
 
-                    const remSlots = 4 - usedSlots;
+                    const remSlots = usefulSlots - usedSlots;
                     const remUpgs = upgradeBudget - usedUpgs;
+                    if (remSlots === 0 && remUpgs > 0) continue;
 
                     const rollPairs = [];
                     if (c > 0) rollPairs.push([SUB.CritRate, c]);
@@ -1201,6 +1206,13 @@
                         const rolls = 1 + (i === 0 ? remUpgs : 0);
                         rollPairs.push([cand.sub, rolls]);
                         linearGain += rolls * cand.weight;
+                    }
+
+                    if (fillerRolls > 0) {
+                        const fillerSub = (mainStat !== MS.AnomalyProficiency)
+                            ? SUB.AnomalyProficiency
+                            : linearCandidates[linearCandidates.length - 1].sub;
+                        rollPairs.push([fillerSub, fillerRolls]);
                     }
 
                     options.push({
@@ -1268,7 +1280,7 @@
         };
     }
 
-    function runDpTransitions(afterMains, mains, upgradeBudget, bounds) {
+    function runDpTransitions(afterMains, mains, upgradeBudget, bounds, fillerRolls = 0) {
         const n = mains.length;
         const { isArmorer, maxDim1, maxDim2, maxPEN, stridePEN, strideDim2, totalStates } = bounds;
 
@@ -1290,7 +1302,7 @@
         let currMaxPEN = 0;
 
         for (let d = 0; d < n; d++) {
-            const opts = buildOptionsForDisc(mains[d], afterMains, upgradeBudget, bounds);
+            const opts = buildOptionsForDisc(mains[d], afterMains, upgradeBudget, bounds, fillerRolls);
             allOptions[d] = opts;
 
             const optLen = opts.length;
@@ -1476,14 +1488,14 @@
         };
     }
 
-    function solveDP(basePlayer, mains, upgradeBudget) {
+    function solveDP(basePlayer, mains, upgradeBudget, fillerRolls = 0) {
         const afterMains = { ...basePlayer };
         for (let i = 0; i < mains.length; i++) {
             applyMainStat(afterMains, mains[i]);
         }
 
         const bounds = computeDpBounds(afterMains, mains.length, upgradeBudget);
-        const dpState = runDpTransitions(afterMains, mains, upgradeBudget, bounds);
+        const dpState = runDpTransitions(afterMains, mains, upgradeBudget, bounds, fillerRolls);
         const bestPos = findBestEndpoint(afterMains, dpState, bounds);
 
         return reconstructBuild(basePlayer, afterMains, mains, bounds, dpState, bestPos);
@@ -1854,6 +1866,7 @@
         const disc5List = getMainCandidates(basePlayer.scaling, 5, locks.slot5);
         const disc6List = getMainCandidates(basePlayer.scaling, 6, locks.slot6);
         const isTcStandard = budgetMode === 'tc';
+        const fillerRolls = budgetMode === 3 ? 2 : 0;
 
         let bestResult = null;
         let highestDamage = -Infinity;
@@ -1872,7 +1885,7 @@
                     ];
                     const res = isTcStandard
                         ? solveTCStandard(basePlayer, mains)
-                        : solveDP(basePlayer, mains, budgetMode);
+                        : solveDP(basePlayer, mains, budgetMode, fillerRolls);
                     comparisons.push({
                         main4: mains[3],
                         main5: mains[4],
