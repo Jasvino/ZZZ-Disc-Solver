@@ -1860,6 +1860,64 @@
         return cfg ? cfg.slotCandidates[slot] : [];
     }
 
+    function computeSubstatBalance(res) {
+        const allSubs = Object.keys(res.totalRolls);
+        let maxRoll = 0;
+        let sumSq = 0;
+
+        for (let i = 0; i < allSubs.length; i++) {
+            const sub = allSubs[i];
+            if (!res.usefulSubs[sub]) continue;
+            const rolls = res.totalRolls[sub];
+            if (rolls > maxRoll) maxRoll = rolls;
+            sumSq += rolls * rolls;
+        }
+
+        return { maxRoll, sumSq };
+    }
+
+    function compareBuildBalance(a, b) {
+        if (a.balance.maxRoll !== b.balance.maxRoll) {
+            return a.balance.maxRoll - b.balance.maxRoll;
+        }
+        if (a.balance.sumSq !== b.balance.sumSq) {
+            return a.balance.sumSq - b.balance.sumSq;
+        }
+        return a.orderIdx - b.orderIdx;
+    }
+
+    function sortBuildsWithTieBreak(entries) {
+        const byDmg = entries.slice().sort((a, b) => (b.res.dmg - a.res.dmg) || (a.orderIdx - b.orderIdx));
+        const sorted = [];
+        let tierStart = 0;
+
+        while (tierStart < byDmg.length) {
+            const anchorDmg = byDmg[tierStart].res.dmg;
+            let tierEnd = tierStart + 1;
+
+            while (tierEnd < byDmg.length) {
+                const candDmg = byDmg[tierEnd].res.dmg;
+                const tol = Math.max(Math.abs(anchorDmg), Math.abs(candDmg)) * 1e-12;
+                if (anchorDmg - candDmg <= tol) {
+                    tierEnd++;
+                } else {
+                    break;
+                }
+            }
+
+            const tier = byDmg.slice(tierStart, tierEnd);
+            if (tier.length > 1) {
+                tier.sort(compareBuildBalance);
+            }
+            for (let i = 0; i < tier.length; i++) {
+                sorted.push(tier[i]);
+            }
+            tierStart = tierEnd;
+        }
+
+        return sorted;
+    }
+
     function findOptimalBuild(basePlayer, budgetMode, mainLocks) {
         const locks = mainLocks || {};
         const disc4List = getMainCandidates(basePlayer.scaling, 4, locks.slot4);
@@ -1868,9 +1926,7 @@
         const isTcStandard = budgetMode === 'tc';
         const fillerRolls = budgetMode === 3 ? 2 : 0;
 
-        let bestResult = null;
-        let highestDamage = -Infinity;
-        const comparisons = [];
+        const entries = [];
 
         for (let i4 = 0; i4 < disc4List.length; i4++) {
             for (let i5 = 0; i5 < disc5List.length; i5++) {
@@ -1886,24 +1942,25 @@
                     const res = isTcStandard
                         ? solveTCStandard(basePlayer, mains)
                         : solveDP(basePlayer, mains, budgetMode, fillerRolls);
-                    comparisons.push({
-                        main4: mains[3],
-                        main5: mains[4],
-                        main6: mains[5],
-                        dmgAvg: res.dmg
+                    entries.push({
+                        res,
+                        balance: computeSubstatBalance(res),
+                        orderIdx: entries.length
                     });
-                    if (res.dmg > highestDamage) {
-                        highestDamage = res.dmg;
-                        bestResult = res;
-                    }
                 }
             }
         }
 
-        if (!bestResult) return null;
+        if (entries.length === 0) return null;
 
-        comparisons.sort((a, b) => b.dmgAvg - a.dmgAvg);
-        bestResult.topCombinations = comparisons.slice(0, 5);
+        const sorted = sortBuildsWithTieBreak(entries);
+        const bestResult = sorted[0].res;
+        bestResult.topCombinations = sorted.slice(0, 5).map(entry => ({
+            main4: entry.res.mains[3],
+            main5: entry.res.mains[4],
+            main6: entry.res.mains[5],
+            dmgAvg: entry.res.dmg
+        }));
         return bestResult;
     }
 
